@@ -1,9 +1,8 @@
 .venv/
 **/.venv/
 **/node_modules/
-!frontend/.next/standalone/node_modules/
-!frontend/.next/standalone/node_modules/**
-**/.next/cache/
+**/.next/
+**/*.tsbuildinfo
 **/__pycache__/
 **/*.pyc
 .pytest_cache/

@@ -8,7 +8,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("renderiza os 7 cartões do hub Segurança & Ferramentas SOC", () => {
+it("renderiza o hub Segurança & Ferramentas SOC", () => {
   render(<SecurityToolsPanel token={null} assets={[]} />);
 
   expect(screen.getByText("Pentest Assistant")).toBeInTheDocument();
@@ -19,6 +19,46 @@ it("renderiza os 7 cartões do hub Segurança & Ferramentas SOC", () => {
   expect(screen.getByText("Malware Analysis")).toBeInTheDocument();
   expect(screen.getByText("WiFi Auditor")).toBeInTheDocument();
   expect(screen.getByText("DDoS Analyzer")).toBeInTheDocument();
+  expect(screen.getByText("Nmap e TShark")).toBeInTheDocument();
+});
+
+it("envia uma captura ao TShark e exibe o resumo", async () => {
+  const fetchMock = vi.fn(async () => Response.json({
+    packets: 1,
+    packet_limit_reached: false,
+    protocols: { tcp: 1 },
+    conversations: [{ source: "192.0.2.1", destination: "192.0.2.2", packets: 1 }],
+  }));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<SecurityToolsPanel token="test-token" assets={[]} />);
+  fireEvent.click(screen.getByRole("button", { name: /Nmap e TShark/i }));
+  const capture = new File([new Uint8Array([10, 13, 13, 10])], "capture.pcapng");
+  fireEvent.change(screen.getByLabelText(/Captura PCAP/), { target: { files: [capture] } });
+  fireEvent.click(screen.getByRole("button", { name: "Analisar com TShark" }));
+
+  expect(await screen.findByText("192.0.2.2")).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining("/security-tools/network/capture"),
+    expect.objectContaining({ method: "POST", body: capture }),
+  );
+});
+
+it("inicia o inventário pelo link e usa a porta informada nele", async () => {
+  const fetchMock = vi.fn(async () => Response.json({ address: "192.0.2.1", ports: [] }));
+  vi.stubGlobal("fetch", fetchMock);
+  render(<SecurityToolsPanel token="test-token" assets={[]} />);
+  fireEvent.click(screen.getByRole("button", { name: /Nmap e TShark/i }));
+  fireEvent.change(screen.getByLabelText("Link do destino"), {
+    target: { value: "https://lab.example:8443/" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Rodar Nmap" }));
+  expect(await screen.findByText("Endereço verificado 192.0.2.1")).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining("/security-tools/network/inventory"),
+    expect.objectContaining({
+      body: JSON.stringify({ target_url: "https://lab.example:8443/", ports: [8443] }),
+    }),
+  );
 });
 
 it("gera roteiro WSTG no Pentest Assistant", async () => {

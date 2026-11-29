@@ -452,6 +452,62 @@ async function parseOrThrow<T>(res: Response, fallbackMsg: string): Promise<T> {
   return res.json();
 }
 
+export interface NetworkInventory {
+  address: string;
+  ports: {
+    port: number;
+    state: string;
+    service: string | null;
+    product: string | null;
+    version: string | null;
+    cpes: string[];
+  }[];
+}
+
+export interface CaptureSummary {
+  packets: number;
+  packet_limit_reached: boolean;
+  protocols: Record<string, number>;
+  conversations: { source: string; destination: string; packets: number }[];
+}
+
+export interface CveCandidates {
+  cpe: string;
+  total: number;
+  candidates: { id: string; description: string; has_metasploit_reference: boolean }[];
+}
+
+export async function fetchCveCandidates(token: string, cpe: string) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/network/cve-candidates`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify({ cpe }),
+  });
+  return parseOrThrow<CveCandidates>(res, "Não foi possível consultar a NVD.");
+}
+
+export async function runNetworkInventory(
+  token: string,
+  targetUrl: string,
+  ports: number[] | { port_start: number; port_end: number },
+) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/network/inventory`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify({ target_url: targetUrl, ...(Array.isArray(ports) ? { ports } : ports) }),
+  });
+  return parseOrThrow<NetworkInventory>(res, "Não foi possível concluir o inventário.");
+}
+
+export async function analyzeNetworkCapture(token: string, capture: File) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/network/capture`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/octet-stream" },
+    body: capture,
+  });
+  return parseOrThrow<CaptureSummary>(res, "Não foi possível analisar a captura.");
+}
+
 export async function fetchSystemStatus(): Promise<SystemStatusResponse> {
   const res = await fetch(`${API_BASE_URL}/system/status`, {
     cache: "no-store",

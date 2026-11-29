@@ -45,8 +45,10 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { NetworkToolsWorkspace } from "@/components/network-tools-workspace";
 
 type SecurityToolId =
+  | "network"
   | "pentest"
   | "password"
   | "forensics"
@@ -67,6 +69,15 @@ interface ToolCardSpec {
 }
 
 const TOOL_CARDS: ToolCardSpec[] = [
+  {
+    id: "network",
+    title: "Nmap e TShark",
+    subtitle: "Inventário TCP e análise de capturas",
+    iconBg: "bg-sky-500/15 border-sky-500/30",
+    iconColor: "text-sky-500",
+    borderActive: "border-sky-500/50 bg-sky-500/5",
+    Icon: Crosshair,
+  },
   {
     id: "pentest",
     title: "Pentest Assistant",
@@ -257,6 +268,7 @@ export function SecurityToolsPanel({
       </Card>
 
       {/* Área de Trabalho da Ferramenta Selecionada */}
+      {activeTool === "network" && <NetworkToolsWorkspace token={token} />}
       {activeTool === "pentest" && (
         <PentestAssistantWorkspace
           token={token}
