@@ -11,6 +11,8 @@ afterEach(() => {
 it("renderiza o hub Segurança & Ferramentas SOC", () => {
   render(<SecurityToolsPanel token={null} assets={[]} />);
 
+  expect(screen.getByText("Defesas")).toBeInTheDocument();
+  expect(screen.getByText("Ataques")).toBeInTheDocument();
   expect(screen.getByText("Pentest Assistant")).toBeInTheDocument();
   expect(screen.getByText("PRO")).toBeInTheDocument();
   expect(screen.getByText("Password Tools")).toBeInTheDocument();
@@ -20,6 +22,9 @@ it("renderiza o hub Segurança & Ferramentas SOC", () => {
   expect(screen.getByText("WiFi Auditor")).toBeInTheDocument();
   expect(screen.getByText("DDoS Analyzer")).toBeInTheDocument();
   expect(screen.getByText("Nmap e TShark")).toBeInTheDocument();
+  expect(screen.getByText(/Catálogo inspirado em distros de hacking/)).toBeInTheDocument();
+  expect(screen.getByText("Kali Linux")).toBeInTheDocument();
+  expect(screen.getAllByText("BlackArch").length).toBeGreaterThan(0);
 });
 
 it("envia uma captura ao TShark e exibe o resumo", async () => {

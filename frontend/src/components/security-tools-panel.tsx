@@ -3,11 +3,13 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
+  BookOpen,
   Check,
   CheckCircle2,
   Copy,
   Crosshair,
   Fingerprint,
+  Globe2,
   KeyRound,
   Loader2,
   Lock,
@@ -15,7 +17,9 @@ import {
   RefreshCw,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   Skull,
+  Sword,
   Wifi,
 } from "lucide-react";
 
@@ -57,8 +61,11 @@ type SecurityToolId =
   | "wifi"
   | "ddos";
 
+type ToolCategory = "DEFENSE" | "ATTACK";
+
 interface ToolCardSpec {
   id: SecurityToolId;
+  category: ToolCategory;
   title: string;
   subtitle: string;
   badge?: string;
@@ -68,9 +75,36 @@ interface ToolCardSpec {
   Icon: React.ComponentType<{ className?: string }>;
 }
 
+const CATEGORY_META: Record<
+  ToolCategory,
+  {
+    title: string;
+    subtitle: string;
+    Icon: React.ComponentType<{ className?: string }>;
+    accent: string;
+    iconColor: string;
+  }
+> = {
+  DEFENSE: {
+    title: "Defesas",
+    subtitle: "Monitoramento, hardening, resposta a incidentes e análise.",
+    Icon: ShieldCheck,
+    accent: "border-emerald-500/30 bg-emerald-500/5",
+    iconColor: "text-emerald-400",
+  },
+  ATTACK: {
+    title: "Ataques",
+    subtitle: "Reconhecimento, validação ofensiva e exploração autorizada.",
+    Icon: Sword,
+    accent: "border-red-500/30 bg-red-500/5",
+    iconColor: "text-red-400",
+  },
+};
+
 const TOOL_CARDS: ToolCardSpec[] = [
   {
     id: "network",
+    category: "ATTACK",
     title: "Nmap e TShark",
     subtitle: "Inventário, ataques controlados e capturas",
     iconBg: "bg-sky-500/15 border-sky-500/30",
@@ -80,6 +114,7 @@ const TOOL_CARDS: ToolCardSpec[] = [
   },
   {
     id: "pentest",
+    category: "ATTACK",
     title: "Pentest Assistant",
     subtitle: "Testes de penetração guiados",
     badge: "PRO",
@@ -90,6 +125,7 @@ const TOOL_CARDS: ToolCardSpec[] = [
   },
   {
     id: "password",
+    category: "DEFENSE",
     title: "Password Tools",
     subtitle: "Geração e análise de senhas",
     iconBg: "bg-amber-500/15 border-amber-500/30",
@@ -99,6 +135,7 @@ const TOOL_CARDS: ToolCardSpec[] = [
   },
   {
     id: "forensics",
+    category: "DEFENSE",
     title: "Forensics",
     subtitle: "Análise forense digital",
     iconBg: "bg-pink-500/15 border-pink-500/30",
@@ -108,6 +145,7 @@ const TOOL_CARDS: ToolCardSpec[] = [
   },
   {
     id: "firewall",
+    category: "DEFENSE",
     title: "Firewall Tester",
     subtitle: "Teste regras de firewall",
     iconBg: "bg-yellow-500/15 border-yellow-500/30",
@@ -117,6 +155,7 @@ const TOOL_CARDS: ToolCardSpec[] = [
   },
   {
     id: "malware",
+    category: "DEFENSE",
     title: "Malware Analysis",
     subtitle: "Análise de malwares e payloads",
     iconBg: "bg-rose-500/15 border-rose-500/30",
@@ -126,6 +165,7 @@ const TOOL_CARDS: ToolCardSpec[] = [
   },
   {
     id: "wifi",
+    category: "DEFENSE",
     title: "WiFi Auditor",
     subtitle: "Auditoria de redes sem fio",
     iconBg: "bg-sky-500/15 border-sky-500/30",
@@ -135,6 +175,7 @@ const TOOL_CARDS: ToolCardSpec[] = [
   },
   {
     id: "ddos",
+    category: "DEFENSE",
     title: "DDoS Analyzer",
     subtitle: "Análise e mitigação de DDoS",
     iconBg: "bg-orange-500/15 border-orange-500/30",
@@ -142,6 +183,44 @@ const TOOL_CARDS: ToolCardSpec[] = [
     borderActive: "border-orange-500/50 bg-orange-500/5",
     Icon: Crosshair,
   },
+];
+
+interface ToolboxFamily {
+  label: string;
+  tools: string[];
+}
+
+const TOOLBOX_CATALOG: Record<
+  ToolCategory,
+  { label: string; description: string; families: ToolboxFamily[] }
+> = {
+  DEFENSE: {
+    label: "Referências de defesa",
+    description: "Detecção, resposta, hardening e análise forense.",
+    families: [
+      { label: "IDS/IPS & NSM", tools: ["Suricata", "Snort", "Zeek", "Wazuh"] },
+      { label: "Firewall & Hardening", tools: ["nftables", "UFW", "Lynis", "OpenSCAP"] },
+      { label: "Malware & Forense", tools: ["ClamAV", "YARA", "Volatility", "Autopsy"] },
+      { label: "Threat Intel & Resposta", tools: ["MISP", "TheHive", "Velociraptor", "Sigma"] },
+    ],
+  },
+  ATTACK: {
+    label: "Referências de ataque",
+    description: "Reconhecimento, exploração e validação ofensiva autorizada.",
+    families: [
+      { label: "Recon & OSINT", tools: ["Nmap", "Masscan", "Amass", "theHarvester"] },
+      { label: "Web & API", tools: ["Burp Suite", "sqlmap", "Nikto", "ffuf", "Nuclei"] },
+      { label: "Credenciais", tools: ["Hydra", "Medusa", "John the Ripper", "Hashcat"] },
+      { label: "Wireless & Exploração", tools: ["Aircrack-ng", "Bettercap", "Metasploit", "SearchSploit"] },
+    ],
+  },
+};
+
+const DISTRO_INSPIRATIONS = [
+  { name: "Kali Linux", note: "Recon, exploração, wireless e forense." },
+  { name: "Parrot OS", note: "Pentest, privacidade e defesa." },
+  { name: "BlackArch", note: "Catálogo avançado com milhares de ferramentas." },
+  { name: "BackBox", note: "Avaliação de segurança e testes de intrusão." },
 ];
 
 function severityBadgeVariant(
@@ -219,51 +298,147 @@ export function SecurityToolsPanel({
             </div>
             <Badge variant="outline">
               <Lock className="h-3 w-3 mr-1" />
-              Análise Defensiva &amp; Estática (Zero Ataques Destrutivos)
+              Defesa + Ataque Autorizado · Zero Ataques Destrutivos
             </Badge>
           </div>
         </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {TOOL_CARDS.map((card) => {
-              const isSelected = activeTool === card.id;
-              const Icon = card.Icon;
-              return (
-                <button
-                  key={card.id}
-                  type="button"
-                  onClick={() => setActiveTool(card.id)}
-                  aria-pressed={isSelected}
-                  className={`group text-left flex items-center gap-4 p-3.5 rounded-lg border transition-all ${
-                    isSelected
-                      ? `${card.borderActive} ring-1 ring-inset ring-slate-400/20`
-                      : "border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 hover:bg-slate-100 dark:hover:bg-slate-800/70"
-                  }`}
-                >
-                  <div
-                    className={`h-11 w-11 rounded-lg border flex items-center justify-center shrink-0 ${card.iconBg}`}
-                  >
-                    <Icon className={`h-5 w-5 ${card.iconColor}`} />
+        <CardContent className="space-y-6">
+          {(["DEFENSE", "ATTACK"] as ToolCategory[]).map((category) => {
+            const meta = CATEGORY_META[category];
+            const Icon = meta.Icon;
+            const cards = TOOL_CARDS.filter((card) => card.category === category);
+            return (
+              <section key={category} aria-label={meta.title} className="space-y-3">
+                <div className={`rounded-lg border p-3 ${meta.accent}`}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Icon className={`h-4 w-4 ${meta.iconColor}`} />
+                    <h3 className="text-sm font-bold uppercase tracking-wider">
+                      {meta.title}
+                    </h3>
+                    <Badge variant="outline">{cards.length} ferramentas</Badge>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
-                        {card.title}
-                      </span>
-                      {card.badge && (
-                        <span className="px-1.5 py-0.5 text-[10px] font-bold tracking-wide rounded bg-red-500/20 text-red-400 border border-red-500/30">
-                          {card.badge}
-                        </span>
-                      )}
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    {meta.subtitle}
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+                  {cards.map((card) => {
+                    const isSelected = activeTool === card.id;
+                    const CardIcon = card.Icon;
+                    return (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() => setActiveTool(card.id)}
+                        aria-pressed={isSelected}
+                        className={`group text-left flex items-center gap-4 p-3.5 rounded-lg border transition-all ${
+                          isSelected
+                            ? `${card.borderActive} ring-1 ring-inset ring-slate-400/20`
+                            : "border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/50 hover:bg-slate-100 dark:hover:bg-slate-800/70"
+                        }`}
+                      >
+                        <div
+                          className={`h-11 w-11 rounded-lg border flex items-center justify-center shrink-0 ${card.iconBg}`}
+                        >
+                          <CardIcon className={`h-5 w-5 ${card.iconColor}`} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-sm text-slate-900 dark:text-slate-100">
+                              {card.title}
+                            </span>
+                            {card.badge && (
+                              <span className="px-1.5 py-0.5 text-[10px] font-bold tracking-wide rounded bg-red-500/20 text-red-400 border border-red-500/30">
+                                {card.badge}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            {card.subtitle}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+
+          <section
+            aria-label="Catálogo de ferramentas inspirado em distros de hacking"
+            className="rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 p-4 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <BookOpen className="h-4 w-4 text-violet-400" />
+                <h3 className="text-sm font-bold">
+                  Catálogo inspirado em distros de hacking
+                </h3>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                <Badge variant="outline">Kali</Badge>
+                <Badge variant="outline">Parrot</Badge>
+                <Badge variant="outline">BlackArch</Badge>
+                <Badge variant="outline">BackBox</Badge>
+              </div>
+            </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Referências de famílias de ferramentas usadas nessas distribuições. Os
+              workspaces disponíveis neste console estão indicados acima em Defesas e
+              Ataques; as demais referências servem como guia de capacidades.
+            </p>
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
+              {(["DEFENSE", "ATTACK"] as ToolCategory[]).map((category) => {
+                const catalog = TOOLBOX_CATALOG[category];
+                return (
+                  <div key={category} className="space-y-2">
+                    <div>
+                      <p className="text-xs font-semibold uppercase tracking-wide">
+                        {catalog.label}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        {catalog.description}
+                      </p>
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      {card.subtitle}
-                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {catalog.families.map((family) => (
+                        <div
+                          key={family.label}
+                          className="rounded-md border border-slate-200 dark:border-slate-800 p-2 space-y-1.5"
+                        >
+                          <p className="text-[11px] font-semibold">{family.label}</p>
+                          <div className="flex flex-wrap gap-1">
+                            {family.tools.map((tool) => (
+                              <Badge key={tool} variant="outline">
+                                {tool}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                </button>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2">
+              {DISTRO_INSPIRATIONS.map((distro) => (
+                <div
+                  key={distro.name}
+                  className="rounded-md border border-slate-200 dark:border-slate-800 p-2"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <Globe2 className="h-3.5 w-3.5 text-sky-400" />
+                    <p className="text-xs font-semibold">{distro.name}</p>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                    {distro.note}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </section>
         </CardContent>
       </Card>
 
