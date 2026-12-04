@@ -358,8 +358,8 @@ export function NetworkToolsWorkspace({
                   onChange={(event) => setPorts(event.target.value)}
                 />
                 <span className="text-xs text-slate-500">
-                  Em branco, usa a porta do link. Intervalos exigem um ativo autorizado ou
-                  destino de laboratório.
+                  Em branco, usa a porta do link. Intervalos são enviados ao Nmap após a
+                  validação de escopo no servidor.
                 </span>
               </label>
               <Button type="submit" disabled={!token || !targetUrl.trim() || busy}>
