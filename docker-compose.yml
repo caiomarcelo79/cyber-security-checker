@@ -46,6 +46,7 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-replace-in-production-with-64-hex-chars}
       REPORTS_DIR: /workspace/backend/data/reports
+      UNRESTRICTED_TARGETS: "${UNRESTRICTED_TARGETS:-true}"
       BLOCK_PRIVATE_NETWORKS: "true"
       ALLOW_LOCAL_LAB_TARGETS: "true"
       LAB_ALLOWED_HOSTS: "lab-target,localhost-lab.internal,127.0.0.1,localhost"
@@ -81,6 +82,7 @@ services:
       CELERY_RESULT_BACKEND: redis://redis:6379/1
       SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-replace-in-production-with-64-hex-chars}
       REPORTS_DIR: /workspace/backend/data/reports
+      UNRESTRICTED_TARGETS: "${UNRESTRICTED_TARGETS:-true}"
       BLOCK_PRIVATE_NETWORKS: "true"
       ALLOW_LOCAL_LAB_TARGETS: ${ALLOW_LOCAL_LAB_TARGETS:-true}
       LAB_ALLOWED_HOSTS: "lab-target,localhost-lab.internal,127.0.0.1,localhost"

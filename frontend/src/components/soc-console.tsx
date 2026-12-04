@@ -2761,13 +2761,13 @@ export function SocConsole() {
             <div className="max-w-3xl space-y-4">
               <div>
                 <h2 className="text-lg font-bold">
-                  Simulador do Guardrail de Escopo & Proteção Anti-SSRF
+                  Validador de Escopo & Destino
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Valide ao vivo como o ScopePolicyValidator bloqueia redes
-                  privadas RFC 1918, loopback, metadados de nuvem
-                  (169.254.169.254), subdomínios não herdados e caminhos
-                  excluídos.
+                  Modo irrestrito: qualquer IP, domínio ou rede é aceito,
+                  incluindo redes privadas, loopback e metadados de nuvem. O
+                  validador continua conferindo a sintaxe da URL e os caminhos
+                  excluídos do ativo.
                 </p>
               </div>
 
@@ -2803,8 +2803,7 @@ export function SocConsole() {
                         htmlFor="authorized_hosts_csv"
                         className="block text-xs font-semibold mb-1"
                       >
-                        Hosts Comprovadamente Autorizados (separados por
-                        vírgula)
+                        Hosts Autorizados (ignorado no modo irrestrito)
                       </label>
                       <input
                         id="authorized_hosts_csv"

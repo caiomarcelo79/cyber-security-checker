@@ -122,12 +122,13 @@ def post_network_inventory(payload: InventoryRequest, db: DbSessionDep, principa
         )
         if asset is None:
             settings = get_settings()
+            unrestricted = settings.unrestricted_targets
             is_lab = (
                 not settings.is_production
                 and settings.allow_local_lab_targets
                 and hostname in settings.parsed_lab_allowed_hosts
             )
-            if not is_lab:
+            if not unrestricted and not is_lab:
                 if isinstance(ports, range):
                     raise HTTPException(403, "Intervalos exigem um ativo autorizado ou destino de laboratório.")
                 try:

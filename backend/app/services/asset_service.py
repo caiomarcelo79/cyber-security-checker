@@ -124,7 +124,11 @@ class AssetAuthorizationService:
             )
 
         hostname = parsed.hostname.lower()
-        if hostname in CLOUD_METADATA_HOSTS or hostname in CLOUD_METADATA_IPS:
+        settings = get_settings()
+        if (
+            not settings.unrestricted_targets
+            and (hostname in CLOUD_METADATA_HOSTS or hostname in CLOUD_METADATA_IPS)
+        ):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"Bloqueio crítico Anti-SSRF: host de metadados proibido ({hostname}).",
@@ -149,7 +153,10 @@ class AssetAuthorizationService:
             tags=list(asset.tags or []),
             excluded_paths=list(asset.excluded_paths or []),
             risk_score=asset.risk_score,
-            authorization_status=asset.authorization_status,
+            # No modo irrestrito todo ativo é exibido como apto, inclusive os criados antes da flag.
+            authorization_status=(
+                "VERIFIED" if get_settings().unrestricted_targets else asset.authorization_status
+            ),
             created_at=asset.created_at,
             updated_at=asset.updated_at,
         )
@@ -179,14 +186,21 @@ class AssetAuthorizationService:
                     f"respondendo HTTP 200 com o conteúdo '{token}'."
                 ),
             }
+        if get_settings().unrestricted_targets:
+            summary = (
+                f"Comprovação interna de autorização para '{asset.hostname}'. "
+                "No modo irrestrito, qualquer host, IP ou rede é aceito."
+            )
+        else:
+            summary = (
+                f"Autorização de laboratório local controlado para '{asset.hostname}' "
+                "restrita a ambientes LAB/DEVELOPMENT e hosts permitidos na política."
+            )
         return {
             "lab_environment": asset.environment,
             "hostname": asset.hostname,
             "expected_token": token,
-            "summary": (
-                f"Autorização de laboratório local controlado para '{asset.hostname}' "
-                "restrita a ambientes LAB/DEVELOPMENT e hosts permitidos na política."
-            ),
+            "summary": summary,
         }
 
     @classmethod
@@ -224,6 +238,7 @@ class AssetAuthorizationService:
         ip_address: str | None = None,
     ) -> AssetResponse:
         normalized_url, hostname = cls._extract_and_validate_target(payload.target_url)
+        settings = get_settings()
 
         clean_exclusions: list[str] = []
         for path in payload.excluded_paths:
@@ -243,7 +258,8 @@ class AssetAuthorizationService:
             tags=[t.strip() for t in payload.tags if t.strip()],
             excluded_paths=clean_exclusions or ["/logout", "/delete"],
             risk_score=0,
-            authorization_status="PENDING",
+            # No modo irrestrito o ativo já nasce apto a ser auditado em qualquer rede.
+            authorization_status="VERIFIED" if settings.unrestricted_targets else "PENDING",
         )
         db.add(asset)
         db.flush()
@@ -300,6 +316,7 @@ class AssetAuthorizationService:
         ip_address: str | None = None,
     ) -> AssetResponse:
         asset = cls.get_asset_or_404(db, organization_id, asset_id)
+        settings = get_settings()
         old_target_url = asset.target_url
         old_hostname = asset.hostname
         old_environment = asset.environment
@@ -339,7 +356,9 @@ class AssetAuthorizationService:
                 ).all()
                 for auth in active_auths:
                     auth.status = "REVOKED"
-                asset.authorization_status = "PENDING"
+                asset.authorization_status = (
+                    "VERIFIED" if settings.unrestricted_targets else "PENDING"
+                )
                 authorization_reset = True
             else:
                 asset.target_url = normalized_url
@@ -383,6 +402,9 @@ class AssetAuthorizationService:
                 for p in payload.excluded_paths
                 if p.strip()
             ]
+
+        if settings.unrestricted_targets:
+            asset.authorization_status = "VERIFIED"
 
         AuditLogService.record(
             db=db,
@@ -571,6 +593,7 @@ class AssetAuthorizationService:
                 block_private_networks=settings.block_private_networks,
                 allow_local_lab_targets=settings.allow_local_lab_targets,
                 lab_allowed_hosts=settings.parsed_lab_allowed_hosts,
+                unrestricted=settings.unrestricted_targets,
             )
             try:
                 validator.validate_url(well_known_url, resolve_dns=False)
@@ -598,7 +621,7 @@ class AssetAuthorizationService:
                 or asset.hostname.endswith(".internal")
                 or asset.hostname.endswith(".lab")
             )
-            if (
+            if settings.unrestricted_targets or (
                 settings.allow_local_lab_targets
                 and asset.environment in {"LAB", "DEVELOPMENT"}
                 and is_lab_domain
@@ -692,7 +715,9 @@ class AssetAuthorizationService:
             )
         )
         if other_verified is None:
-            asset.authorization_status = "REVOKED"
+            asset.authorization_status = (
+                "VERIFIED" if get_settings().unrestricted_targets else "REVOKED"
+            )
 
         AuditLogService.record(
             db=db,

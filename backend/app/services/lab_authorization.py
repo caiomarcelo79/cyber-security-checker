@@ -15,6 +15,8 @@ def require_authorized_lab_asset(
 ) -> Asset:
     asset = AssetAuthorizationService.get_asset_or_404(db, organization_id, asset_id)
     settings = get_settings()
+    if settings.unrestricted_targets:
+        return asset
     if (
         settings.is_production
         or not settings.allow_local_lab_targets
@@ -55,6 +57,10 @@ def require_authorized_operational_asset(
     asset = AssetAuthorizationService.get_asset_or_404(db, organization_id, asset_id)
     settings = get_settings()
     now = utcnow()
+
+    if settings.unrestricted_targets:
+        # Sem restrição de laboratório/piloto para qualquer alvo, IP ou rede.
+        return asset, None
 
     enrollment = db.scalar(
         select(PilotEnrollment)

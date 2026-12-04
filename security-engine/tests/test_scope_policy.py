@@ -1,6 +1,7 @@
 """Testes unitários e de segurança do ScopePolicyValidator (TM-001)."""
 
 import pytest
+
 from security_engine.policies.scope_validator import (
     ScopePolicyValidator,
     ScopeViolationError,
@@ -83,6 +84,35 @@ def test_excluded_paths_and_out_of_scope_redirects_blocked() -> None:
             source_url="https://app.empresa.com.br/redirect",
             redirect_location="https://terceiro-nao-autorizado.com/login",
         )
+
+
+def test_unrestricted_mode_allows_any_ip_domain_and_private_network() -> None:
+    validator = ScopePolicyValidator(
+        authorized_hosts=[],
+        block_private_networks=True,
+        unrestricted=True,
+    )
+
+    for target in [
+        "http://10.1.2.3:8080/admin",
+        "https://qualquer-dominio-nao-listado.example/api",
+        "http://169.254.169.254/latest/meta-data/",
+        "http://localhost:3000/",
+        "http://[::1]:9000/",
+    ]:
+        decision = validator.validate_url(target, resolve_dns=False)
+        assert decision.allowed is True
+        assert "irrestrito" in decision.reason.lower()
+
+
+def test_unrestricted_mode_still_respects_excluded_paths() -> None:
+    validator = ScopePolicyValidator(
+        authorized_hosts=[],
+        excluded_paths=["/logout"],
+        unrestricted=True,
+    )
+    with pytest.raises(ScopeViolationError, match="endpoints excluídos"):
+        validator.validate_url("http://10.0.0.1/logout")
 
 
 def test_controlled_lab_target_allowed_only_when_explicitly_whitelisted() -> None:

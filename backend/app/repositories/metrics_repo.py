@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.entities import Asset, FindingRecord, Organization, Scan
 from app.repositories.finding_views import (
     OPEN_TREATMENT_STATUSES,
@@ -46,9 +47,14 @@ class MetricsRepository:
                 total_orgs = db.scalar(select(func.count()).select_from(Organization)) or 0
 
             asset_stmt = select(func.count()).select_from(Asset)
-            verified_stmt = (
-                select(func.count()).select_from(Asset).where(Asset.authorization_status == "VERIFIED")
-            )
+            if get_settings().unrestricted_targets:
+                verified_stmt = asset_stmt
+            else:
+                verified_stmt = (
+                    select(func.count())
+                    .select_from(Asset)
+                    .where(Asset.authorization_status == "VERIFIED")
+                )
             scan_stmt = select(func.count()).select_from(Scan)
             scan_running_stmt = (
                 select(func.count())

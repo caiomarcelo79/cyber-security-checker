@@ -10,6 +10,7 @@ from security_engine.core.evidence import EvidenceManager
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthenticatedPrincipal
+from app.core.config import get_settings
 from app.core.security import UserRole
 from app.models.entities import Asset, PilotEnrollment, PilotReview, utcnow
 from app.repositories.pilot import (
@@ -185,8 +186,11 @@ def create_pilot_enrollment(
         asset = AssetAuthorizationService.get_asset_or_404(
             db, principal.organization.id, asset_id
         )
-        if asset.authorization_status != "VERIFIED" or not has_valid_authorization_for_method(
-            db, principal.organization.id, asset.id, CLIENT_AUTH_METHODS, now
+        if not get_settings().unrestricted_targets and (
+            asset.authorization_status != "VERIFIED"
+            or not has_valid_authorization_for_method(
+                db, principal.organization.id, asset.id, CLIENT_AUTH_METHODS, now
+            )
         ):
             raise HTTPException(
                 403,
@@ -384,8 +388,11 @@ def resume_pilot_enrollment(
     methods = (
         LAB_AUTH_METHODS if pilot.stage == "OWN_ENVIRONMENT" else CLIENT_AUTH_METHODS
     )
-    if asset.authorization_status != "VERIFIED" or not has_valid_authorization_for_method(
-        db, principal.organization.id, asset.id, methods, now
+    if not get_settings().unrestricted_targets and (
+        asset.authorization_status != "VERIFIED"
+        or not has_valid_authorization_for_method(
+            db, principal.organization.id, asset.id, methods, now
+        )
     ):
         raise HTTPException(
             403,
@@ -455,7 +462,7 @@ def get_pilot_readiness(
     methods = (
         LAB_AUTH_METHODS if pilot.stage == "OWN_ENVIRONMENT" else CLIENT_AUTH_METHODS
     )
-    auth_valid = (
+    auth_valid = get_settings().unrestricted_targets or (
         asset.authorization_status == "VERIFIED"
         and has_valid_authorization_for_method(db, organization_id, asset.id, methods, now)
     )
