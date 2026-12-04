@@ -1,4 +1,7 @@
 fastapi>=0.111.0
+# FastAPI 0.165 chama get_logger com argumentos posicionais; a versão 1.46
+# tornou esses parâmetros keyword-only e quebra o healthcheck da aplicação.
+opentelemetry-api>=1.44.0,<1.46
 uvicorn[standard]>=0.30.0
 pydantic>=2.7.0
 pydantic-settings>=2.3.0
