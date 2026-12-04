@@ -59,11 +59,15 @@ class ScopeDecision:
 class ScopePolicyValidator:
     """Valida URLs, escopo de domínio, caminhos excluídos e endereços IP (Anti-SSRF).
 
-    Regra fundamental (Seção 12):
+    Com ``unrestricted=False`` (modo restrito):
     - A permissão para verificar um domínio não autoriza automaticamente todos os seus subdomínios,
       provedores ou serviços externos.
     - Bloqueia destinos fora do escopo, inclusive redirecionamentos.
     - Previne SSRF protegendo redes internas, metadados de nuvem e infraestrutura local.
+
+    Com ``unrestricted=True`` (modo irrestrito):
+    - Aceita qualquer host, IP, domínio, rede privada, loopback e metadados de nuvem.
+    - Continua validando esquema http/https, hostname, credenciais embutidas e caminhos excluídos.
     """
 
     def __init__(
@@ -74,6 +78,7 @@ class ScopePolicyValidator:
         block_private_networks: bool = True,
         allow_local_lab_targets: bool = False,
         lab_allowed_hosts: set[str] | list[str] | None = None,
+        unrestricted: bool = False,
     ) -> None:
         self.authorized_hosts = {h.strip().lower() for h in authorized_hosts if h.strip()}
         self.allow_subdomains = allow_subdomains
@@ -87,6 +92,9 @@ class ScopePolicyValidator:
         self.lab_allowed_hosts = {
             h.strip().lower() for h in (lab_allowed_hosts or []) if h.strip()
         }
+        # Modo irrestrito: ignora lista de hosts autorizados e bloqueios Anti-SSRF.
+        # Ainda valida esquema, hostname, credenciais embutidas e caminhos excluídos.
+        self.unrestricted = unrestricted
 
     @staticmethod
     def is_private_or_reserved_ip(ip_str: str) -> bool:
@@ -106,6 +114,8 @@ class ScopePolicyValidator:
         return any(addr in net for net in BLOCKED_NETWORKS if addr.version == net.version)
 
     def _is_host_in_authorized_scope(self, hostname: str) -> bool:
+        if self.unrestricted:
+            return True
         host = hostname.lower()
         if host in self.authorized_hosts:
             return True
@@ -126,6 +136,9 @@ class ScopePolicyValidator:
 
     def validate_ip_address(self, ip_str: str, hostname: str) -> None:
         """Valida se o endereço IP resolvido é seguro contra SSRF."""
+        if self.unrestricted:
+            return
+
         if ip_str in CLOUD_METADATA_IPS:
             raise ScopeViolationError(
                 f"Bloqueio crítico Anti-SSRF: endereço de metadados de nuvem proibido ({ip_str})."
@@ -166,7 +179,7 @@ class ScopePolicyValidator:
             )
 
         hostname = parsed.hostname.lower()
-        if hostname in CLOUD_METADATA_HOSTS:
+        if not self.unrestricted and hostname in CLOUD_METADATA_HOSTS:
             raise ScopeViolationError(
                 f"Bloqueio crítico Anti-SSRF: host de metadados de nuvem proibido ({hostname})."
             )
@@ -224,7 +237,11 @@ class ScopePolicyValidator:
             normalized_url=normalized_url,
             hostname=hostname,
             resolved_ips=resolved_ips,
-            reason="URL dentro do escopo autorizado e aprovada nas verificações Anti-SSRF.",
+            reason=(
+                "Modo irrestrito ativo: qualquer host, IP, domínio ou rede é permitido."
+                if self.unrestricted
+                else "URL dentro do escopo autorizado e aprovada nas verificações Anti-SSRF."
+            ),
         )
 
     def validate_redirect_target(

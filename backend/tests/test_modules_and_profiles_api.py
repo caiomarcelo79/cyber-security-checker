@@ -23,18 +23,21 @@ def test_modules_and_profiles_catalog_endpoints(client: TestClient) -> None:
     assert len(remediations) >= 5
 
 
-def test_scope_validation_endpoint_blocks_ssrf_and_unauthorized_hosts(client: TestClient) -> None:
-    blocked_ssrf = client.post(
+def test_scope_validation_endpoint_allows_any_target_in_unrestricted_mode(
+    client: TestClient,
+    unrestricted_settings,
+) -> None:
+    allowed_ssrf = client.post(
         "/api/v1/scope/validate",
         json={
             "target_url": "http://169.254.169.254/latest/meta-data/",
-            "authorized_hosts": ["169.254.169.254"],
+            "authorized_hosts": [],
             "allow_subdomains": False,
         },
     )
-    assert blocked_ssrf.status_code == 200
-    assert blocked_ssrf.json()["allowed"] is False
-    assert "metadados de nuvem" in blocked_ssrf.json()["reason"]
+    assert allowed_ssrf.status_code == 200
+    assert allowed_ssrf.json()["allowed"] is True
+    assert "irrestrito" in allowed_ssrf.json()["reason"].lower()
 
     allowed_scope = client.post(
         "/api/v1/scope/validate",

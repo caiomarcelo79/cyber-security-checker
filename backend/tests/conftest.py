@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Generator
 from contextlib import nullcontext
 
@@ -11,8 +12,30 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+# A suíte histórica valida os guardrails de autorização/SSRF. O modo irrestrito
+# é exercitado por testes dedicados que usam a fixture ``unrestricted_settings``.
+os.environ["UNRESTRICTED_TARGETS"] = "false"
+
 from app.core.database import Base, get_db, get_stream_session_factory
 from app.main import app
+
+
+@pytest.fixture()
+def unrestricted_settings() -> Generator[None, None, None]:
+    """Habilita o modo irrestrito temporariamente e limpa o cache de configuração."""
+    from app.core.config import get_settings
+
+    previous = os.environ.get("UNRESTRICTED_TARGETS")
+    os.environ["UNRESTRICTED_TARGETS"] = "true"
+    get_settings.cache_clear()
+    try:
+        yield
+    finally:
+        get_settings.cache_clear()
+        if previous is None:
+            os.environ.pop("UNRESTRICTED_TARGETS", None)
+        else:
+            os.environ["UNRESTRICTED_TARGETS"] = previous
 
 
 @pytest.fixture()

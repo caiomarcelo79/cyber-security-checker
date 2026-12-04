@@ -48,6 +48,9 @@ class Settings(BaseSettings):
     reports_dir: str = Field(default="data/reports", alias="REPORTS_DIR")
     reports_download_expire_minutes: int = Field(default=1440, alias="REPORTS_DOWNLOAD_EXPIRE_MINUTES")
 
+    # Quando habilitado, remove a trava de laboratório: qualquer host, IP, domínio,
+    # faixa ou rede privada pode ser auditado, sem lista de permissão e sem SSRF.
+    unrestricted_targets: bool = Field(default=True, alias="UNRESTRICTED_TARGETS")
     block_private_networks: bool = Field(default=True, alias="BLOCK_PRIVATE_NETWORKS")
     allow_local_lab_targets: bool = Field(default=True, alias="ALLOW_LOCAL_LAB_TARGETS")
     lab_allowed_hosts: str = Field(

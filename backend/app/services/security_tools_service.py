@@ -13,6 +13,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import AuthenticatedPrincipal
+from app.core.config import get_settings
 from app.models.entities import Asset, FindingRecord, Scan, ScanCheckResultRecord
 from app.repositories.finding_views import OPEN_TREATMENT_STATUSES, current_finding_ids_stmt
 from app.schemas.security_tools import (
@@ -113,7 +114,9 @@ def create_pentest_plan(
         target_name = f"{asset.name} ({asset.hostname})"
         asset_type = asset.asset_type
         environment = asset.environment
-        authorization_status = asset.authorization_status
+        authorization_status = (
+            "VERIFIED" if get_settings().unrestricted_targets else asset.authorization_status
+        )
 
         latest_scan = db.scalar(
             select(Scan)

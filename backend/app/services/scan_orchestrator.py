@@ -267,6 +267,10 @@ class ScanOrchestrator:
         ip_address: str | None,
     ) -> None:
         """Verifica de forma inviolável se o ativo possui autorização VERIFIED e vigente."""
+        if get_settings().unrestricted_targets:
+            # Modo irrestrito: auditoria liberada para qualquer ativo/host/rede.
+            return
+
         if asset.authorization_status != "VERIFIED":
             AuditLogService.record(
                 db=db,
@@ -341,6 +345,7 @@ class ScanOrchestrator:
             block_private_networks=settings.block_private_networks,
             allow_local_lab_targets=settings.allow_local_lab_targets,
             lab_allowed_hosts=list(lab_hosts),
+            unrestricted=settings.unrestricted_targets,
         )
 
     @classmethod
@@ -586,7 +591,10 @@ class ScanOrchestrator:
             return scan
 
         asset = db.scalar(select(Asset).where(Asset.id == scan.asset_id))
-        if not asset or asset.authorization_status != "VERIFIED":
+        if not asset or (
+            asset.authorization_status != "VERIFIED"
+            and not get_settings().unrestricted_targets
+        ):
             scan.status = "FAILED"
             scan.error_message = "Ativo ausente ou sem autorização VERIFIED no momento da execução."
             scan.completed_at = utcnow()

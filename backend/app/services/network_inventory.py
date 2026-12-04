@@ -158,11 +158,14 @@ def _resolve_target(asset: Asset) -> IPv4Address | IPv6Address:
     try:
         scope = ScanOrchestrator.build_scope_validator_for_asset(asset)
         settings = get_settings()
-        scope.block_private_networks = True
-        scope.allow_local_lab_targets = (
-            settings.allow_local_lab_targets and not settings.is_production and asset.environment == "LAB"
-        )
-        scope.lab_allowed_hosts.intersection_update(settings.parsed_lab_allowed_hosts)
+        if not settings.unrestricted_targets:
+            scope.block_private_networks = True
+            scope.allow_local_lab_targets = (
+                settings.allow_local_lab_targets
+                and not settings.is_production
+                and asset.environment == "LAB"
+            )
+            scope.lab_allowed_hosts.intersection_update(settings.parsed_lab_allowed_hosts)
         decision = scope.validate_url(asset.target_url, resolve_dns=True)
         address = ip_address(decision.resolved_ips[0])
         if address.version == 6 and address.ipv4_mapped is not None:

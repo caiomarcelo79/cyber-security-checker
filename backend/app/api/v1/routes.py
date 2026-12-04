@@ -120,6 +120,7 @@ def validate_target_scope(payload: ScopeValidationRequest) -> ScopeValidationRes
         block_private_networks=settings.block_private_networks,
         allow_local_lab_targets=settings.allow_local_lab_targets,
         lab_allowed_hosts=settings.parsed_lab_allowed_hosts,
+        unrestricted=settings.unrestricted_targets,
     )
     try:
         decision = validator.validate_url(payload.target_url, resolve_dns=False)

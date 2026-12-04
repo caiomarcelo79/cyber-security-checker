@@ -12,6 +12,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.models.entities import Asset, AuditLog, Scan, ScanSchedule
 from app.schemas.automations import (
     ScanScheduleCreateRequest,
@@ -159,8 +160,8 @@ class SchedulerService:
                 detail="Ativo não encontrado ou não pertence a esta organização.",
             )
 
-        # 2. Valida autorização prévia
-        if asset.authorization_status != "VERIFIED":
+        # 2. Valida autorização prévia (ignorada no modo irrestrito)
+        if asset.authorization_status != "VERIFIED" and not get_settings().unrestricted_targets:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Agendamento não permitido: o ativo não possui comprovação de autorização válida.",
@@ -412,7 +413,10 @@ class SchedulerService:
             )
 
         asset = db.scalar(select(Asset).where(Asset.id == schedule.asset_id))
-        if not asset or asset.authorization_status != "VERIFIED":
+        if not asset or (
+            asset.authorization_status != "VERIFIED"
+            and not get_settings().unrestricted_targets
+        ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Não é possível retomar o agendamento: o ativo não possui autorização verificada.",
@@ -485,7 +489,10 @@ class SchedulerService:
 
         for sched in schedules:
             asset = db.scalar(select(Asset).where(Asset.id == sched.asset_id))
-            if not asset or asset.authorization_status != "VERIFIED":
+            if not asset or (
+                asset.authorization_status != "VERIFIED"
+                and not get_settings().unrestricted_targets
+            ):
                 # Alvo sem autorização válida: PAUSA agendamento e gera alerta de segurança
                 sched.status = "FAILED_AUTH"
                 sched.is_active = False
