@@ -72,7 +72,7 @@ const TOOL_CARDS: ToolCardSpec[] = [
   {
     id: "network",
     title: "Nmap e TShark",
-    subtitle: "Inventário TCP e análise de capturas",
+    subtitle: "Inventário, ataques controlados e capturas",
     iconBg: "bg-sky-500/15 border-sky-500/30",
     iconColor: "text-sky-500",
     borderActive: "border-sky-500/50 bg-sky-500/5",
@@ -268,7 +268,7 @@ export function SecurityToolsPanel({
       </Card>
 
       {/* Área de Trabalho da Ferramenta Selecionada */}
-      {activeTool === "network" && <NetworkToolsWorkspace token={token} />}
+      {activeTool === "network" && <NetworkToolsWorkspace token={token} assets={assets} />}
       {activeTool === "pentest" && (
         <PentestAssistantWorkspace
           token={token}

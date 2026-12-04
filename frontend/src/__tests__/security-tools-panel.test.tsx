@@ -57,7 +57,137 @@ it("inicia o inventário pelo link e usa a porta informada nele", async () => {
     expect.stringContaining("/security-tools/network/inventory"),
     expect.objectContaining({
       body: JSON.stringify({ target_url: "https://lab.example:8443/", ports: [8443] }),
-    }),
+    })
+  );
+});
+
+it("exibe indícios de ataque detectados na captura TShark", async () => {
+  const fetchMock = vi.fn(async () =>
+    Response.json({
+      packets: 42,
+      packet_limit_reached: false,
+      protocols: { tcp: 42 },
+      conversations: [],
+      attack_indicators: [
+        {
+          finding_id: "TSHARK-PORTSCAN-1",
+          severity: "HIGH",
+          category: "RECONHECIMENTO",
+          title: "Possível varredura de portas",
+          description: "Muitas portas distintas foram acessadas.",
+          evidence: "distinct_ports=40",
+          mitre_attack: "T1046",
+          cwe_id: "CWE-200",
+          remediation: "Bloqueie a origem.",
+          confidence: "HIGH",
+        },
+      ],
+      attack_summary: {
+        total: 1,
+        by_severity: { CRITICAL: 0, HIGH: 1, MEDIUM: 0, LOW: 0, INFO: 0 },
+        risk_level: "HIGH",
+      },
+    })
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  render(<SecurityToolsPanel token="test-token" assets={[]} />);
+  fireEvent.click(screen.getByRole("button", { name: /Nmap e TShark/i }));
+  const capture = new File([new Uint8Array([10, 13, 13, 10])], "capture.pcapng");
+  fireEvent.change(screen.getByLabelText(/Captura PCAP/), { target: { files: [capture] } });
+  fireEvent.click(screen.getByRole("button", { name: "Analisar com TShark" }));
+
+  expect(await screen.findByText("Possível varredura de portas")).toBeInTheDocument();
+  expect(screen.getByText("Ataques detectados na captura")).toBeInTheDocument();
+});
+
+it("executa ataque controlado em ativo LAB e mostra achados NSE", async () => {
+  const fetchMock = vi.fn(async () =>
+    Response.json({
+      address: "192.0.2.10",
+      profile: "VULN",
+      ports: [
+        {
+          port: 445,
+          state: "open",
+          service: "microsoft-ds",
+          product: "Microsoft Windows",
+          version: null,
+          cpes: [],
+        },
+      ],
+      scripts: [
+        {
+          id: "smb-vuln-ms17-010",
+          output: "VULNERABLE: MS17-010",
+          port: 445,
+        },
+      ],
+      findings: [
+        {
+          finding_id: "NMAP-SCRIPT-smb-vuln-ms17-010-445",
+          severity: "CRITICAL",
+          category: "NSE",
+          title: "EternalBlue (MS17-010)",
+          description: "O script retornou evidência compatível.",
+          evidence: "VULNERABLE: MS17-010",
+          mitre_attack: "T1210",
+          cwe_id: "CWE-787",
+          remediation: "Aplique o patch MS17-010.",
+          confidence: "HIGH",
+        },
+      ],
+      summary: {
+        total: 1,
+        by_severity: { CRITICAL: 1, HIGH: 0, MEDIUM: 0, LOW: 0, INFO: 0 },
+        risk_level: "CRITICAL",
+      },
+      capture: {
+        available: false,
+        detail: "Captura ao vivo desativada.",
+        summary: null,
+      },
+    })
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const labAsset = {
+    id: "asset-lab-1",
+    organization_id: "org-1",
+    name: "Alvo de laboratório",
+    target_url: "http://lab-target",
+    hostname: "lab-target",
+    asset_type: "DOMAIN" as const,
+    environment: "LAB" as const,
+    owner_name: "Equipe",
+    owner_email: "ops@lab.local",
+    tags: [],
+    excluded_paths: [],
+    risk_score: 0,
+    authorization_status: "VERIFIED" as const,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  render(<SecurityToolsPanel token="test-token" assets={[labAsset]} />);
+  fireEvent.click(screen.getByRole("button", { name: /Nmap e TShark/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Laboratório de ataques" }));
+  fireEvent.change(screen.getByLabelText("Ativo de laboratório"), {
+    target: { value: "asset-lab-1" },
+  });
+  fireEvent.change(screen.getByLabelText("Perfil de ataque"), {
+    target: { value: "VULN" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Executar ataque controlado/i }));
+
+  expect(await screen.findByText("EternalBlue (MS17-010)")).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining("/security-tools/network/attack-lab"),
+    expect.objectContaining({
+      body: JSON.stringify({
+        asset_id: "asset-lab-1",
+        profile: "VULN",
+        capture_seconds: 10,
+        ports: [22, 80, 443],
+      }),
+    })
   );
 });
 

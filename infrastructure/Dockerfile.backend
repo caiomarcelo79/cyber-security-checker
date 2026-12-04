@@ -8,9 +8,11 @@ WORKDIR /workspace
 
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     curl \
+    libcap2-bin \
     nmap \
     tshark \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf /var/lib/apt/lists/* \
+    && setcap cap_net_raw+eip /usr/bin/dumpcap
 
 COPY security-engine /workspace/security-engine
 COPY backend/requirements.txt /workspace/backend/requirements.txt

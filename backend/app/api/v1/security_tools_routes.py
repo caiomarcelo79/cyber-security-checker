@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -42,6 +42,7 @@ from app.schemas.security_tools import (
 from app.services.asset_service import AssetAuthorizationService
 from app.services.network_inventory import (
     MAX_CAPTURE_BYTES,
+    attack_lab_scan,
     inventory_tcp,
     lookup_cve_candidates,
     summarize_capture,
@@ -88,6 +89,24 @@ class InventoryRequest(BaseModel):
 
 class CveLookupRequest(BaseModel):
     cpe: str = Field(max_length=240)
+
+
+class AttackLabRequest(BaseModel):
+    asset_id: UUID
+    profile: Literal["RECON", "VULN"] = "RECON"
+    ports: list[TcpPort] | None = Field(default=None, min_length=1, max_length=32)
+    port_start: TcpPort | None = None
+    port_end: TcpPort | None = None
+    capture_seconds: int = Field(default=0, ge=0, le=30)
+
+    @model_validator(mode="after")
+    def validate_ports(self) -> AttackLabRequest:
+        if self.ports is None:
+            if self.port_start is None or self.port_end is None or self.port_start > self.port_end:
+                raise ValueError("Informe um intervalo de portas TCP em ordem crescente.")
+        elif self.port_start is not None or self.port_end is not None:
+            raise ValueError("Informe uma lista de portas ou um intervalo.")
+        return self
 
 
 def _require_operator(principal: AuthenticatedPrincipal) -> None:
@@ -156,6 +175,44 @@ def post_network_inventory(payload: InventoryRequest, db: DbSessionDep, principa
         },
     )
     return inventory_tcp(asset, ports, identify_services=not direct_port_check)
+
+
+@router.post("/network/attack-lab")
+def post_network_attack_lab(
+    payload: AttackLabRequest, db: DbSessionDep, principal: AnalystDep
+) -> dict:
+    """Executa ataques controlados e não destrutivos em ativo LAB autorizado."""
+    _require_operator(principal)
+    if get_settings().is_production:
+        raise HTTPException(403, "O laboratório de ataques está desabilitado em produção.")
+    asset = _load_authorized_asset(db, principal, str(payload.asset_id))
+    if asset.environment != "LAB":
+        raise HTTPException(403, "O laboratório de ataques aceita apenas ativos de ambiente LAB.")
+    ScanOrchestrator._verify_asset_authorization_gate(db, asset, principal.user.id, principal.client_ip)
+    ports: list[int] | range | None = payload.ports
+    if ports is None:
+        assert payload.port_start is not None and payload.port_end is not None
+        ports = range(payload.port_start, payload.port_end + 1)
+    _record_tool_audit(
+        db,
+        principal,
+        action="NETWORK_ATTACK_LAB_REQUESTED",
+        resource_id=asset.id,
+        metadata={
+            "profile": payload.profile,
+            "ports": payload.ports,
+            "port_start": payload.port_start,
+            "port_end": payload.port_end,
+            "capture_seconds": payload.capture_seconds,
+            "hostname": asset.hostname,
+        },
+    )
+    return attack_lab_scan(
+        asset,
+        ports,
+        profile=payload.profile,
+        capture_seconds=payload.capture_seconds,
+    )
 
 
 @router.post("/network/capture")

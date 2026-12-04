@@ -464,11 +464,63 @@ export interface NetworkInventory {
   }[];
 }
 
+export interface AttackFinding {
+  finding_id: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO";
+  category: string;
+  title: string;
+  description: string;
+  evidence: string;
+  mitre_attack: string | null;
+  cwe_id: string | null;
+  remediation: string;
+  confidence: "HIGH" | "MEDIUM" | "LOW";
+}
+
+export interface AttackSummary {
+  total: number;
+  by_severity: Record<string, number>;
+  risk_level: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "NONE";
+}
+
 export interface CaptureSummary {
   packets: number;
   packet_limit_reached: boolean;
   protocols: Record<string, number>;
   conversations: { source: string; destination: string; packets: number }[];
+  attack_indicators?: AttackFinding[];
+  attack_summary?: AttackSummary;
+}
+
+export interface NmapScriptResult {
+  id: string;
+  output: string;
+  port: number | null;
+}
+
+export interface LabCaptureResult {
+  available: boolean;
+  detail: string;
+  summary: CaptureSummary | null;
+}
+
+export interface AttackLabResponse {
+  address: string;
+  profile: "RECON" | "VULN";
+  ports: NetworkInventory["ports"];
+  scripts: NmapScriptResult[];
+  findings: AttackFinding[];
+  summary: AttackSummary;
+  capture: LabCaptureResult;
+}
+
+export interface AttackLabRequest {
+  asset_id: string;
+  profile: "RECON" | "VULN";
+  ports?: number[];
+  port_start?: number;
+  port_end?: number;
+  capture_seconds?: number;
 }
 
 export interface CveCandidates {
@@ -506,6 +558,15 @@ export async function analyzeNetworkCapture(token: string, capture: File) {
     body: capture,
   });
   return parseOrThrow<CaptureSummary>(res, "Não foi possível analisar a captura.");
+}
+
+export async function runAttackLab(token: string, payload: AttackLabRequest) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/network/attack-lab`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  return parseOrThrow<AttackLabResponse>(res, "Não foi possível executar o ataque controlado.");
 }
 
 export async function fetchSystemStatus(): Promise<SystemStatusResponse> {
