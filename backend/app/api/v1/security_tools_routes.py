@@ -1,4 +1,4 @@
-"""Rotas REST v1 para as 7 ferramentas defensivas do Console SOC."""
+"""Rotas REST v1 das ferramentas defensivas e ofensivas autorizadas do Console SOC."""
 
 from __future__ import annotations
 
@@ -20,6 +20,20 @@ from app.api.deps import (
 from app.core.config import get_settings
 from app.core.security import UserRole
 from app.models.entities import Asset
+from app.schemas.attack_tools import (
+    CredentialCommandRequest,
+    CredentialCommandResponse,
+    HashIdentifyRequest,
+    HashIdentifyResponse,
+    OsintReconRequest,
+    OsintReconResponse,
+    WebPayloadRequest,
+    WebPayloadResponse,
+    WirelessPlanRequest,
+    WirelessPlanResponse,
+    WordlistRequest,
+    WordlistResponse,
+)
 from app.schemas.security_tools import (
     DdosAnalyzeRequest,
     DdosAnalyzeResponse,
@@ -40,6 +54,13 @@ from app.schemas.security_tools import (
     WifiLocalScanResponse,
 )
 from app.services.asset_service import AssetAuthorizationService
+from app.services.attack_tools_logic import (
+    build_credential_commands,
+    build_web_payloads,
+    build_wireless_plan,
+    generate_wordlist,
+    identify_hash,
+)
 from app.services.network_inventory import (
     MAX_CAPTURE_BYTES,
     attack_lab_scan,
@@ -47,6 +68,7 @@ from app.services.network_inventory import (
     lookup_cve_candidates,
     summarize_capture,
 )
+from app.services.osint_service import run_osint_recon
 from app.services.scan_orchestrator import ScanOrchestrator
 from app.services.security_tools_service import (
     _load_authorized_asset,
@@ -112,6 +134,50 @@ class AttackLabRequest(BaseModel):
 def _require_operator(principal: AuthenticatedPrincipal) -> None:
     if principal.api_token_scopes is not None:
         raise HTTPException(403, "A ferramenta requer uma sessão de usuário.")
+
+
+def _resolve_osint_target(
+    db, principal: AuthenticatedPrincipal, target: str
+) -> str:
+    """Normaliza o alvo e aplica escopo/ativo autorizado quando o modo irrestrito está off."""
+    candidate = target.strip()
+    if "://" not in candidate:
+        candidate = f"https://{candidate}"
+    try:
+        normalized_url, hostname = AssetAuthorizationService._extract_and_validate_target(
+            candidate
+        )
+    except ValueError as exc:
+        raise HTTPException(422, "Informe um domínio ou URL HTTP/HTTPS válido.") from exc
+    settings = get_settings()
+    if settings.unrestricted_targets:
+        return normalized_url
+    asset = db.scalar(
+        select(Asset)
+        .where(
+            Asset.organization_id == principal.organization.id,
+            Asset.hostname == hostname,
+            Asset.authorization_status == "VERIFIED",
+        )
+        .order_by(Asset.id)
+        .limit(1)
+    )
+    if asset is not None:
+        ScanOrchestrator._verify_asset_authorization_gate(
+            db, asset, principal.user.id, principal.client_ip
+        )
+        return normalized_url
+    is_lab = (
+        not settings.is_production
+        and settings.allow_local_lab_targets
+        and hostname in settings.parsed_lab_allowed_hosts
+    )
+    if not is_lab:
+        raise HTTPException(
+            403,
+            "Ative o modo irrestrito ou cadastre/verifique o ativo antes de executar reconhecimento.",
+        )
+    return normalized_url
 
 
 @router.post("/network/inventory")
@@ -320,3 +386,136 @@ def post_ddos_analyze(
 ) -> DdosAnalyzeResponse:
     """Analisa logs de acesso e postura defensiva gerando snippets de mitigação."""
     return run_ddos_analysis(db, principal, payload)
+
+
+# ---------------------------------------------------------------------------
+# Ferramentas ofensivas e de reconhecimento autorizado
+# ---------------------------------------------------------------------------
+
+
+@router.post("/osint/recon", response_model=OsintReconResponse)
+def post_osint_recon(
+    payload: OsintReconRequest,
+    db: DbSessionDep,
+    principal: AnalystDep,
+) -> OsintReconResponse:
+    """Executa reconhecimento passivo de DNS, HTTP, RDAP e Certificate Transparency."""
+    _require_operator(principal)
+    target = _resolve_osint_target(db, principal, payload.target)
+    _record_tool_audit(
+        db,
+        principal,
+        action="OSINT_RECON_REQUESTED",
+        metadata={
+            "target": target,
+            "include_rdap": payload.include_rdap,
+            "include_certificate_transparency": payload.include_certificate_transparency,
+        },
+    )
+    try:
+        return run_osint_recon(
+            target,
+            include_rdap=payload.include_rdap,
+            include_certificate_transparency=payload.include_certificate_transparency,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/attack/web-payloads", response_model=WebPayloadResponse)
+def post_web_payloads(
+    payload: WebPayloadRequest,
+    db: DbSessionDep,
+    principal: AnalystDep,
+) -> WebPayloadResponse:
+    """Gera payloads e comandos cURL de teste sem enviar tráfego ao alvo."""
+    _require_operator(principal)
+    try:
+        result = build_web_payloads(payload)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    _record_tool_audit(
+        db,
+        principal,
+        action="WEB_PAYLOAD_LAB_REQUESTED",
+        metadata={"category": payload.category, "encoding": payload.encoding},
+    )
+    return result
+
+
+@router.post("/attack/credentials/hash", response_model=HashIdentifyResponse)
+def post_credentials_hash(
+    payload: HashIdentifyRequest,
+    db: DbSessionDep,
+    principal: AnalystDep,
+) -> HashIdentifyResponse:
+    """Identifica formatos de hash e sugere comandos de auditoria sem executá-los."""
+    _require_operator(principal)
+    result = identify_hash(payload)
+    _record_tool_audit(
+        db,
+        principal,
+        action="CREDENTIAL_HASH_IDENTIFIED",
+        metadata={"candidates": len(result.candidates)},
+    )
+    return result
+
+
+@router.post("/attack/credentials/wordlist", response_model=WordlistResponse)
+def post_credentials_wordlist(
+    payload: WordlistRequest,
+    db: DbSessionDep,
+    principal: AnalystDep,
+) -> WordlistResponse:
+    """Gera uma wordlist determinística e limitada para laboratório autorizado."""
+    _require_operator(principal)
+    result = generate_wordlist(payload)
+    _record_tool_audit(
+        db,
+        principal,
+        action="CREDENTIAL_WORDLIST_GENERATED",
+        metadata={"count": result.count, "base_words": len(payload.base_words)},
+    )
+    return result
+
+
+@router.post("/attack/credentials/command", response_model=CredentialCommandResponse)
+def post_credentials_command(
+    payload: CredentialCommandRequest,
+    db: DbSessionDep,
+    principal: AnalystDep,
+) -> CredentialCommandResponse:
+    """Monta comandos Hydra/Medusa com validação e limites, sem executá-los."""
+    _require_operator(principal)
+    try:
+        result = build_credential_commands(payload)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    _record_tool_audit(
+        db,
+        principal,
+        action="CREDENTIAL_COMMAND_BUILT",
+        metadata={"service": payload.service, "host": payload.target_host},
+    )
+    return result
+
+
+@router.post("/attack/wireless/plan", response_model=WirelessPlanResponse)
+def post_wireless_plan(
+    payload: WirelessPlanRequest,
+    db: DbSessionDep,
+    principal: AnalystDep,
+) -> WirelessPlanResponse:
+    """Gera plano e comandos wireless para laboratório, sem executar nada."""
+    _require_operator(principal)
+    try:
+        result = build_wireless_plan(payload)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    _record_tool_audit(
+        db,
+        principal,
+        action="WIRELESS_PLAN_REQUESTED",
+        metadata={"action": payload.action, "interface": payload.interface},
+    )
+    return result

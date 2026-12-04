@@ -22,6 +22,10 @@ it("renderiza o hub Segurança & Ferramentas SOC", () => {
   expect(screen.getByText("WiFi Auditor")).toBeInTheDocument();
   expect(screen.getByText("DDoS Analyzer")).toBeInTheDocument();
   expect(screen.getByText("Nmap e TShark")).toBeInTheDocument();
+  expect(screen.getByText("OSINT & Recon")).toBeInTheDocument();
+  expect(screen.getByText("Web Payload Lab")).toBeInTheDocument();
+  expect(screen.getByText("Credential Lab")).toBeInTheDocument();
+  expect(screen.getByText("Wireless Lab")).toBeInTheDocument();
   expect(screen.getByText(/Catálogo inspirado em distros de hacking/)).toBeInTheDocument();
   expect(screen.getByText("Kali Linux")).toBeInTheDocument();
   expect(screen.getAllByText("BlackArch").length).toBeGreaterThan(0);
@@ -193,6 +197,152 @@ it("executa ataque controlado em ativo LAB e mostra achados NSE", async () => {
         ports: [22, 80, 443],
       }),
     })
+  );
+});
+
+it("executa reconhecimento OSINT e mostra achados", async () => {
+  const fetchMock = vi.fn(async () =>
+    Response.json({
+      target: "https://example.com",
+      hostname: "example.com",
+      resolved_ips: ["203.0.113.10"],
+      dns: {
+        a: ["203.0.113.10"],
+        aaaa: [],
+        mx: ["mail.example.com"],
+        ns: ["ns1.example.com"],
+        txt: ["v=spf1 -all"],
+        cname: [],
+        soa: [],
+        spf: "v=spf1 -all",
+        dmarc: "v=DMARC1; p=reject",
+      },
+      http: {
+        reachable: true,
+        status_code: 200,
+        final_url: "https://example.com/",
+        server: "nginx",
+        powered_by: null,
+        title: "Example",
+        technologies: ["Nginx"],
+        security_headers: { "Strict-Transport-Security": "max-age=63072000" },
+        missing_security_headers: ["Content-Security-Policy"],
+        robots_txt: true,
+        sitemap_xml: false,
+        security_txt: false,
+        tls_verified: true,
+        error: null,
+      },
+      rdap: {
+        statuses: ["active"],
+        registrar: "Example Registrar",
+        events: { expiration: "2027-01-01T00:00:00Z" },
+        nameservers: ["NS1.EXAMPLE.COM"],
+      },
+      certificate_transparency: { count: 2, names: ["example.com", "www.example.com"] },
+      findings: [
+        {
+          finding_id: "OSINT-HEADER-Content-Security-Policy",
+          severity: "MEDIUM",
+          category: "CABECALHOS",
+          title: "Cabeçalho de segurança ausente: Content-Security-Policy",
+          description: "O servidor não retornou CSP.",
+          evidence: "target=example.com",
+          mitre_attack: "T1590",
+          cwe_id: "CWE-79",
+          remediation: "Adicione CSP.",
+          confidence: "HIGH",
+        },
+      ],
+      summary: {
+        total: 1,
+        by_severity: { CRITICAL: 0, HIGH: 0, MEDIUM: 1, LOW: 0, INFO: 0 },
+        risk_level: "MEDIUM",
+      },
+    })
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  render(<SecurityToolsPanel token="test-token" assets={[]} />);
+  fireEvent.click(screen.getByRole("button", { name: /OSINT & Recon/i }));
+  fireEvent.change(screen.getByLabelText("Domínio ou URL"), {
+    target: { value: "example.com" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Executar reconhecimento/i }));
+
+  expect(await screen.findByText("Achados de reconhecimento")).toBeInTheDocument();
+  expect(
+    screen.getByText(/Cabeçalho de segurança ausente: Content-Security-Policy/)
+  ).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining("/security-tools/osint/recon"),
+    expect.objectContaining({ method: "POST" })
+  );
+});
+
+it("gera payloads web com codificação e comando cURL", async () => {
+  const fetchMock = vi.fn(async () =>
+    Response.json({
+      category: "XSS",
+      encoding: "URL",
+      payloads: [
+        {
+          payload_id: "XSS-01",
+          category: "XSS",
+          name: "Script clássico",
+          payload: "<script>alert(1)</script>",
+          encoded: "%3Cscript%3Ealert%281%29%3C%2Fscript%3E",
+          detection: "Reflexão do marcador.",
+          impact: "Execução de JavaScript.",
+          remediation: "Codificar saída.",
+          waf_notes: "Teste variações.",
+        },
+      ],
+      curl_command: "curl -sS -X GET 'https://lab-target' --get --data-urlencode 'q=...'",
+      safety_notes: ["Use somente em alvos autorizados."],
+    })
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  render(<SecurityToolsPanel token="test-token" assets={[]} />);
+  fireEvent.click(screen.getByRole("button", { name: /Web Payload Lab/i }));
+  fireEvent.click(screen.getByRole("button", { name: /Gerar payloads/i }));
+
+  expect(await screen.findByText("Comando cURL sugerido")).toBeInTheDocument();
+  expect(screen.getByText("<script>alert(1)</script>")).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining("/security-tools/attack/web-payloads"),
+    expect.objectContaining({ method: "POST" })
+  );
+});
+
+it("identifica hash no Credential Lab", async () => {
+  const fetchMock = vi.fn(async () =>
+    Response.json({
+      candidates: [
+        {
+          hash_type: "bcrypt",
+          confidence: "HIGH",
+          hashcat_mode: 3200,
+          john_format: "bcrypt",
+          notes: "Hash lento com salt.",
+        },
+      ],
+      commands: ["hashcat -m 3200 -a 0 hash.txt /usr/share/wordlists/rockyou.txt"],
+      notes: ["Nenhum hash foi quebrado."],
+    })
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  render(<SecurityToolsPanel token="test-token" assets={[]} />);
+  fireEvent.click(screen.getByRole("button", { name: /Credential Lab/i }));
+  fireEvent.change(screen.getByLabelText(/Hash ou blob de autenticação/), {
+    target: { value: "$2b$12$abcdefghijklmnopqrstuv" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: /Identificar formato/i }));
+
+  expect(await screen.findByText("bcrypt")).toBeInTheDocument();
+  expect(screen.getAllByText(/hashcat -m 3200/).length).toBeGreaterThan(0);
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining("/security-tools/attack/credentials/hash"),
+    expect.objectContaining({ method: "POST" })
   );
 });
 

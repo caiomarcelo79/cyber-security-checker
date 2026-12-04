@@ -4,16 +4,19 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
+  Bug,
   Check,
   CheckCircle2,
   Copy,
   Crosshair,
   Fingerprint,
   Globe2,
+  Hash,
   KeyRound,
   Loader2,
   Lock,
   Play,
+  RadioTower,
   RefreshCw,
   Shield,
   ShieldAlert,
@@ -30,7 +33,12 @@ import {
   analyzeMalwareTool,
   analyzePasswordTool,
   analyzeWifiTool,
+  buildCredentialCommands,
+  buildWirelessPlan,
   type AssetResponse,
+  type AttackFinding,
+  type AttackSummary,
+  type CredentialCommandResponse,
   type DdosAnalyzeResponse,
   type DdosPostureConfig,
   fetchHostWifiBridgeScan,
@@ -38,13 +46,22 @@ import {
   type FirewallAnalyzeResponse,
   type ForensicsAnalyzeResponse,
   generatePasswordTool,
+  generateWebPayloads,
+  generateWordlistTool,
+  type HashIdentifyResponse,
+  identifyHashTool,
   type MalwareAnalyzeResponse,
+  type OsintReconResponse,
   type PasswordAnalyzeResponse,
   type PasswordGenerateResponse,
   type PentestPlanResponse,
+  runOsintRecon,
   scanLocalWifiTool,
+  type WebPayloadResponse,
   type WifiAnalyzeResponse,
   type WifiNetworkInput,
+  type WirelessPlanResponse,
+  type WordlistResponse,
 } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -53,6 +70,10 @@ import { NetworkToolsWorkspace } from "@/components/network-tools-workspace";
 
 type SecurityToolId =
   | "network"
+  | "osint"
+  | "weblab"
+  | "credentials"
+  | "wirelesslab"
   | "pentest"
   | "password"
   | "forensics"
@@ -111,6 +132,46 @@ const TOOL_CARDS: ToolCardSpec[] = [
     iconColor: "text-sky-500",
     borderActive: "border-sky-500/50 bg-sky-500/5",
     Icon: Crosshair,
+  },
+  {
+    id: "osint",
+    category: "ATTACK",
+    title: "OSINT & Recon",
+    subtitle: "DNS, HTTP, RDAP e Certificate Transparency",
+    iconBg: "bg-cyan-500/15 border-cyan-500/30",
+    iconColor: "text-cyan-400",
+    borderActive: "border-cyan-500/50 bg-cyan-500/5",
+    Icon: Globe2,
+  },
+  {
+    id: "weblab",
+    category: "ATTACK",
+    title: "Web Payload Lab",
+    subtitle: "Payloads de teste e comandos cURL",
+    iconBg: "bg-orange-500/15 border-orange-500/30",
+    iconColor: "text-orange-400",
+    borderActive: "border-orange-500/50 bg-orange-500/5",
+    Icon: Bug,
+  },
+  {
+    id: "credentials",
+    category: "ATTACK",
+    title: "Credential Lab",
+    subtitle: "Hashes, wordlists e Hydra/Medusa",
+    iconBg: "bg-fuchsia-500/15 border-fuchsia-500/30",
+    iconColor: "text-fuchsia-400",
+    borderActive: "border-fuchsia-500/50 bg-fuchsia-500/5",
+    Icon: Hash,
+  },
+  {
+    id: "wirelesslab",
+    category: "ATTACK",
+    title: "Wireless Lab",
+    subtitle: "Plano de ataque wireless autorizado",
+    iconBg: "bg-indigo-500/15 border-indigo-500/30",
+    iconColor: "text-indigo-400",
+    borderActive: "border-indigo-500/50 bg-indigo-500/5",
+    Icon: RadioTower,
   },
   {
     id: "pentest",
@@ -268,6 +329,70 @@ function CopyTextButton({ value, label = "Copiar" }: { value: string; label?: st
         </>
       )}
     </Button>
+  );
+}
+
+function ToolFindingsList({
+  findings,
+  summary,
+  title = "Achados",
+}: {
+  findings: AttackFinding[];
+  summary: AttackSummary;
+  title?: string;
+}) {
+  return (
+    <section aria-label={title} className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <ShieldAlert className="h-4 w-4 text-red-400" />
+        <h4 className="text-sm font-semibold">{title}</h4>
+        <Badge variant={summary.risk_level === "NONE" ? "success" : "critical"}>
+          Risco {summary.risk_level}
+        </Badge>
+        {Object.entries(summary.by_severity)
+          .filter(([, count]) => count > 0)
+          .map(([severity, count]) => (
+            <Badge key={severity} variant={severityBadgeVariant(severity)}>
+              {severity}: {count}
+            </Badge>
+          ))}
+      </div>
+      {findings.length === 0 ? (
+        <p className="text-xs text-slate-500">
+          Nenhum achado automático. Correlacione com logs e validação manual.
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {findings.map((finding) => (
+            <article
+              key={finding.finding_id}
+              className="rounded-md border border-slate-200 dark:border-slate-800 p-3 space-y-1.5"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant={severityBadgeVariant(finding.severity)}>
+                  {finding.severity}
+                </Badge>
+                <Badge variant="outline">{finding.category}</Badge>
+                {finding.mitre_attack && (
+                  <Badge variant="outline">MITRE {finding.mitre_attack}</Badge>
+                )}
+                {finding.cwe_id && <Badge variant="outline">{finding.cwe_id}</Badge>}
+              </div>
+              <p className="text-sm font-semibold">{finding.title}</p>
+              <p className="text-xs text-slate-600 dark:text-slate-300">
+                {finding.description}
+              </p>
+              <p className="break-all font-mono text-xs text-slate-500">
+                {finding.evidence}
+              </p>
+              <p className="text-xs text-emerald-600 dark:text-emerald-400">
+                <strong>Correção:</strong> {finding.remediation}
+              </p>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -444,6 +569,10 @@ export function SecurityToolsPanel({
 
       {/* Área de Trabalho da Ferramenta Selecionada */}
       {activeTool === "network" && <NetworkToolsWorkspace token={token} assets={assets} />}
+      {activeTool === "osint" && <OsintReconWorkspace token={token} />}
+      {activeTool === "weblab" && <WebPayloadWorkspace token={token} />}
+      {activeTool === "credentials" && <CredentialLabWorkspace token={token} />}
+      {activeTool === "wirelesslab" && <WirelessLabWorkspace token={token} />}
       {activeTool === "pentest" && (
         <PentestAssistantWorkspace
           token={token}
@@ -460,6 +589,851 @@ export function SecurityToolsPanel({
         <DdosAnalyzerWorkspace token={token} assets={assets} />
       )}
     </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 1. OSINT & Recon
+// ---------------------------------------------------------------------------
+
+const toolFieldClass =
+  "w-full h-9 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs";
+
+function OsintReconWorkspace({ token }: { token: string | null }) {
+  const [target, setTarget] = useState("");
+  const [includeRdap, setIncludeRdap] = useState(true);
+  const [includeCt, setIncludeCt] = useState(true);
+  const [result, setResult] = useState<OsintReconResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleRun(event: React.FormEvent) {
+    event.preventDefault();
+    if (!token || !target.trim()) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setResult(
+        await runOsintRecon(token, {
+          target: target.trim(),
+          include_rdap: includeRdap,
+          include_certificate_transparency: includeCt,
+        })
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha no reconhecimento OSINT.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Globe2 className="h-5 w-5 text-cyan-400" />
+          OSINT &amp; Recon · DNS, HTTP, RDAP e Certificate Transparency
+        </CardTitle>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Reconhecimento passivo de superfície externa. Nenhum payload é enviado ao alvo.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form className="grid gap-3" onSubmit={handleRun}>
+          <label className="grid gap-1 text-xs font-medium">
+            Domínio ou URL
+            <input
+              className={toolFieldClass}
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
+              placeholder="https://exemplo.com"
+              required
+            />
+          </label>
+          <div className="flex flex-wrap gap-4 text-xs">
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={includeRdap}
+                onChange={(event) => setIncludeRdap(event.target.checked)}
+              />
+              Consultar RDAP
+            </label>
+            <label className="flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={includeCt}
+                onChange={(event) => setIncludeCt(event.target.checked)}
+              />
+              Certificate Transparency
+            </label>
+          </div>
+          <Button type="submit" disabled={!token || !target.trim() || loading}>
+            {loading ? (
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+            ) : (
+              <Play className="h-4 w-4 mr-2" />
+            )}
+            Executar reconhecimento
+          </Button>
+        </form>
+
+        {error && (
+          <p role="alert" className="text-xs text-red-400">
+            {error}
+          </p>
+        )}
+
+        {result && (
+          <div className="space-y-4 border-t border-slate-200 dark:border-slate-800 pt-4">
+            <div className="flex flex-wrap gap-1.5 text-xs">
+              <Badge variant="outline">{result.hostname}</Badge>
+              <Badge variant="outline">{result.resolved_ips.length} IP(s)</Badge>
+              <Badge variant="outline">
+                HTTP {result.http.status_code ?? "—"}
+              </Badge>
+              <Badge variant={result.http.tls_verified ? "success" : "critical"}>
+                TLS {result.http.tls_verified ? "validado" : "não validado"}
+              </Badge>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div className="rounded-md border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+                <p className="font-semibold">DNS</p>
+                <p><strong>A:</strong> {result.dns.a.join(", ") || "—"}</p>
+                <p><strong>AAAA:</strong> {result.dns.aaaa.join(", ") || "—"}</p>
+                <p><strong>MX:</strong> {result.dns.mx.join(", ") || "—"}</p>
+                <p><strong>NS:</strong> {result.dns.ns.join(", ") || "—"}</p>
+                <p><strong>SPF:</strong> {result.dns.spf || "ausente"}</p>
+                <p><strong>DMARC:</strong> {result.dns.dmarc || "ausente"}</p>
+              </div>
+              <div className="rounded-md border border-slate-200 dark:border-slate-800 p-3 space-y-1">
+                <p className="font-semibold">HTTP</p>
+                <p><strong>URL final:</strong> {result.http.final_url || "—"}</p>
+                <p><strong>Servidor:</strong> {result.http.server || "—"}</p>
+                <p><strong>Powered by:</strong> {result.http.powered_by || "—"}</p>
+                <p><strong>Título:</strong> {result.http.title || "—"}</p>
+                <p><strong>robots.txt:</strong> {result.http.robots_txt ? "encontrado" : "não"}</p>
+                <p><strong>security.txt:</strong> {result.http.security_txt ? "encontrado" : "não"}</p>
+              </div>
+            </div>
+
+            {result.http.technologies.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {result.http.technologies.map((tech) => (
+                  <Badge key={tech} variant="outline">{tech}</Badge>
+                ))}
+              </div>
+            )}
+
+            {result.rdap && (
+              <div className="rounded-md border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-1">
+                <p className="font-semibold">RDAP</p>
+                <p><strong>Registrar:</strong> {result.rdap.registrar || "—"}</p>
+                <p><strong>Status:</strong> {result.rdap.statuses.join(", ") || "—"}</p>
+                <p><strong>Nameservers:</strong> {result.rdap.nameservers.join(", ") || "—"}</p>
+                {Object.entries(result.rdap.events).map(([event, date]) => (
+                  <p key={event}><strong>{event}:</strong> {date}</p>
+                ))}
+              </div>
+            )}
+
+            {result.certificate_transparency && (
+              <div className="rounded-md border border-slate-200 dark:border-slate-800 p-3 text-xs space-y-2">
+                <p className="font-semibold">
+                  Certificate Transparency · {result.certificate_transparency.count} nome(s)
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  {result.certificate_transparency.names.slice(0, 30).map((name) => (
+                    <Badge key={name} variant="outline">{name}</Badge>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <ToolFindingsList
+              findings={result.findings}
+              summary={result.summary}
+              title="Achados de reconhecimento"
+            />
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 1. Web Payload Lab
+// ---------------------------------------------------------------------------
+
+function WebPayloadWorkspace({ token }: { token: string | null }) {
+  const [category, setCategory] = useState("ALL");
+  const [encoding, setEncoding] = useState("RAW");
+  const [targetUrl, setTargetUrl] = useState("");
+  const [method, setMethod] = useState("GET");
+  const [parameter, setParameter] = useState("q");
+  const [result, setResult] = useState<WebPayloadResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleGenerate(event: React.FormEvent) {
+    event.preventDefault();
+    if (!token) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setResult(
+        await generateWebPayloads(token, {
+          category,
+          encoding,
+          target_url: targetUrl.trim() || undefined,
+          method,
+          parameter: parameter.trim() || "q",
+        })
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha ao gerar payloads.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Bug className="h-5 w-5 text-orange-400" />
+          Web Payload Lab · XSS, SQLi, LFI, SSRF, XXE, SSTI e Log4Shell
+        </CardTitle>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Catálogo de payloads de teste com codificações e comando cURL sugerido. Nada
+          é enviado automaticamente ao alvo.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form className="grid gap-3" onSubmit={handleGenerate}>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <label className="grid gap-1 text-xs font-medium">
+              Categoria
+              <select
+                className={toolFieldClass}
+                value={category}
+                onChange={(event) => setCategory(event.target.value)}
+              >
+                <option value="ALL">Todas</option>
+                <option value="XSS">XSS</option>
+                <option value="SQLI">SQL Injection</option>
+                <option value="LFI">LFI / Path Traversal</option>
+                <option value="CMDI">Command Injection</option>
+                <option value="SSRF">SSRF</option>
+                <option value="XXE">XXE</option>
+                <option value="SSTI">SSTI</option>
+                <option value="LOG4SHELL">Log4Shell</option>
+                <option value="OPEN_REDIRECT">Open Redirect</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
+              Codificação
+              <select
+                className={toolFieldClass}
+                value={encoding}
+                onChange={(event) => setEncoding(event.target.value)}
+              >
+                <option value="RAW">RAW</option>
+                <option value="URL">URL encode</option>
+                <option value="DOUBLE_URL">Double URL encode</option>
+                <option value="HTML_ENTITY">Entidade HTML</option>
+                <option value="BASE64">Base64</option>
+                <option value="HEX">Hex</option>
+                <option value="UNICODE">Unicode</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
+              Método
+              <select
+                className={toolFieldClass}
+                value={method}
+                onChange={(event) => setMethod(event.target.value)}
+              >
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+                <option value="PUT">PUT</option>
+                <option value="PATCH">PATCH</option>
+              </select>
+            </label>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <label className="grid gap-1 text-xs font-medium">
+              URL de laboratório (opcional)
+              <input
+                className={toolFieldClass}
+                value={targetUrl}
+                onChange={(event) => setTargetUrl(event.target.value)}
+                placeholder="https://lab-target/api/search"
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
+              Parâmetro
+              <input
+                className={toolFieldClass}
+                value={parameter}
+                onChange={(event) => setParameter(event.target.value)}
+                placeholder="q"
+              />
+            </label>
+          </div>
+          <Button type="submit" disabled={!token || loading}>
+            {loading ? (
+              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+            ) : (
+              <Play className="h-4 w-4 mr-2" />
+            )}
+            Gerar payloads
+          </Button>
+        </form>
+
+        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+
+        {result && (
+          <div className="space-y-3 border-t border-slate-200 dark:border-slate-800 pt-4">
+            {result.curl_command && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-semibold">Comando cURL sugerido</p>
+                  <CopyTextButton value={result.curl_command} />
+                </div>
+                <pre className="overflow-x-auto rounded bg-slate-950 p-2 text-[11px] text-slate-200">
+                  {result.curl_command}
+                </pre>
+              </div>
+            )}
+            <div className="space-y-2">
+              {result.payloads.map((item) => (
+                <div
+                  key={item.payload_id}
+                  className="rounded-md border border-slate-200 dark:border-slate-800 p-3 space-y-1.5 text-xs"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="outline">{item.payload_id}</Badge>
+                    <Badge variant="default">{item.category}</Badge>
+                    <span className="font-semibold">{item.name}</span>
+                  </div>
+                  <p className="break-all font-mono text-[11px]">{item.payload}</p>
+                  {item.encoded !== item.payload && (
+                    <div className="flex items-start gap-2">
+                      <p className="break-all font-mono text-[11px] text-cyan-400">
+                        {item.encoded}
+                      </p>
+                      <CopyTextButton value={item.encoded} label="Copiar codificado" />
+                    </div>
+                  )}
+                  <p><strong>Detecção:</strong> {item.detection}</p>
+                  <p><strong>Impacto:</strong> {item.impact}</p>
+                  <p className="text-emerald-400"><strong>Correção:</strong> {item.remediation}</p>
+                  <p className="text-slate-500"><strong>WAF:</strong> {item.waf_notes}</p>
+                </div>
+              ))}
+            </div>
+            <ul className="list-disc pl-5 text-xs text-amber-300 space-y-1">
+              {result.safety_notes.map((note) => (
+                <li key={note}>{note}</li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 1. Credential Lab
+// ---------------------------------------------------------------------------
+
+function CredentialLabWorkspace({ token }: { token: string | null }) {
+  const [mode, setMode] = useState<"hash" | "wordlist" | "command">("hash");
+  const [hashValue, setHashValue] = useState("");
+  const [hashResult, setHashResult] = useState<HashIdentifyResponse | null>(null);
+  const [baseWords, setBaseWords] = useState("empresa, projeto, lab");
+  const [includeYears, setIncludeYears] = useState(true);
+  const [includeSuffixes, setIncludeSuffixes] = useState(true);
+  const [leetspeak, setLeetspeak] = useState(true);
+  const [maxResults, setMaxResults] = useState(100);
+  const [wordlistResult, setWordlistResult] = useState<WordlistResponse | null>(null);
+  const [targetHost, setTargetHost] = useState("lab-target");
+  const [service, setService] = useState("ssh");
+  const [username, setUsername] = useState("admin");
+  const [wordlistPath, setWordlistPath] = useState("/usr/share/wordlists/rockyou.txt");
+  const [threads, setThreads] = useState(4);
+  const [commandResult, setCommandResult] = useState<CredentialCommandResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function run(action: () => Promise<void>) {
+    setLoading(true);
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha na ferramenta de credenciais.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Hash className="h-5 w-5 text-fuchsia-400" />
+          Credential Lab · Hashes, Wordlists e Hydra/Medusa
+        </CardTitle>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Identificação de hashes, geração de candidatos e construção de comandos.
+          Nenhum hash é quebrado e nenhum comando é executado pelo backend.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === "hash" ? "default" : "outline"}
+            onClick={() => setMode("hash")}
+          >
+            Identificar hash
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === "wordlist" ? "default" : "outline"}
+            onClick={() => setMode("wordlist")}
+          >
+            Gerar wordlist
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === "command" ? "default" : "outline"}
+            onClick={() => setMode("command")}
+          >
+            Comandos Hydra/Medusa
+          </Button>
+        </div>
+
+        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+
+        {mode === "hash" && (
+          <div className="space-y-3">
+            <label className="grid gap-1 text-xs font-medium">
+              Hash ou blob de autenticação
+              <input
+                className={toolFieldClass}
+                value={hashValue}
+                onChange={(event) => setHashValue(event.target.value)}
+                placeholder="5d41402abc4b2a76b9719d911017c592"
+              />
+            </label>
+            <Button
+              type="button"
+              disabled={!token || !hashValue.trim() || loading}
+              onClick={() =>
+                run(async () => {
+                  if (!token) return;
+                  setHashResult(await identifyHashTool(token, hashValue.trim()));
+                })
+              }
+            >
+              {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+              Identificar formato
+            </Button>
+            {hashResult && (
+              <div className="space-y-2 text-xs">
+                {hashResult.candidates.length === 0 && (
+                  <p className="text-slate-500">Nenhum formato reconhecido.</p>
+                )}
+                {hashResult.candidates.map((candidate, index) => (
+                  <div
+                    key={`${candidate.hash_type}-${index}`}
+                    className="rounded-md border border-slate-200 dark:border-slate-800 p-2 space-y-1"
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <Badge variant="outline">{candidate.hash_type}</Badge>
+                      <Badge variant="secondary">Confiança {candidate.confidence}</Badge>
+                      {candidate.hashcat_mode !== null && (
+                        <Badge variant="outline">hashcat -m {candidate.hashcat_mode}</Badge>
+                      )}
+                    </div>
+                    <p className="text-slate-500">{candidate.notes}</p>
+                  </div>
+                ))}
+                {hashResult.commands.length > 0 && (
+                  <div className="space-y-1">
+                    <p className="font-semibold">Comandos sugeridos</p>
+                    {hashResult.commands.map((command) => (
+                      <div key={command} className="flex items-start gap-2">
+                        <pre className="flex-1 overflow-x-auto rounded bg-slate-950 p-2 text-[11px] text-slate-200">
+                          {command}
+                        </pre>
+                        <CopyTextButton value={command} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <ul className="list-disc pl-5 text-amber-300 space-y-1">
+                  {hashResult.notes.map((note) => <li key={note}>{note}</li>)}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        {mode === "wordlist" && (
+          <div className="space-y-3">
+            <label className="grid gap-1 text-xs font-medium">
+              Palavras-base (separadas por vírgula)
+              <input
+                className={toolFieldClass}
+                value={baseWords}
+                onChange={(event) => setBaseWords(event.target.value)}
+              />
+            </label>
+            <div className="flex flex-wrap gap-4 text-xs">
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={includeYears}
+                  onChange={(event) => setIncludeYears(event.target.checked)}
+                />
+                Incluir anos
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={includeSuffixes}
+                  onChange={(event) => setIncludeSuffixes(event.target.checked)}
+                />
+                Incluir sufixos
+              </label>
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={leetspeak}
+                  onChange={(event) => setLeetspeak(event.target.checked)}
+                />
+                Leetspeak
+              </label>
+              <label className="flex items-center gap-2">
+                Máximo
+                <input
+                  type="number"
+                  min={1}
+                  max={500}
+                  value={maxResults}
+                  onChange={(event) => setMaxResults(Number(event.target.value))}
+                  className="h-8 w-20 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2"
+                />
+              </label>
+            </div>
+            <Button
+              type="button"
+              disabled={!token || !baseWords.trim() || loading}
+              onClick={() =>
+                run(async () => {
+                  if (!token) return;
+                  setWordlistResult(
+                    await generateWordlistTool(token, {
+                      base_words: baseWords
+                        .split(",")
+                        .map((word) => word.trim())
+                        .filter(Boolean),
+                      include_years: includeYears,
+                      include_suffixes: includeSuffixes,
+                      leetspeak,
+                      max_results: maxResults,
+                    })
+                  );
+                })
+              }
+            >
+              {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+              Gerar wordlist
+            </Button>
+            {wordlistResult && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between text-xs">
+                  <span>{wordlistResult.count} candidatos</span>
+                  <CopyTextButton value={wordlistResult.words.join("\n")} label="Copiar lista" />
+                </div>
+                <div className="flex flex-wrap gap-1 max-h-40 overflow-y-auto">
+                  {wordlistResult.words.map((word) => (
+                    <Badge key={word} variant="outline">{word}</Badge>
+                  ))}
+                </div>
+                <ul className="list-disc pl-5 text-xs text-amber-300 space-y-1">
+                  {wordlistResult.notes.map((note) => <li key={note}>{note}</li>)}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        {mode === "command" && (
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              <label className="grid gap-1 text-xs font-medium">
+                Host alvo
+                <input
+                  className={toolFieldClass}
+                  value={targetHost}
+                  onChange={(event) => setTargetHost(event.target.value)}
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-medium">
+                Serviço
+                <select
+                  className={toolFieldClass}
+                  value={service}
+                  onChange={(event) => setService(event.target.value)}
+                >
+                  <option value="ssh">SSH</option>
+                  <option value="ftp">FTP</option>
+                  <option value="rdp">RDP</option>
+                  <option value="smb">SMB</option>
+                  <option value="telnet">Telnet</option>
+                  <option value="mysql">MySQL</option>
+                  <option value="postgres">PostgreSQL</option>
+                  <option value="http-get">HTTP GET</option>
+                  <option value="http-post-form">HTTP POST Form</option>
+                </select>
+              </label>
+              <label className="grid gap-1 text-xs font-medium">
+                Usuário
+                <input
+                  className={toolFieldClass}
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
+                />
+              </label>
+            </div>
+            <label className="grid gap-1 text-xs font-medium">
+              Caminho da wordlist
+              <input
+                className={toolFieldClass}
+                value={wordlistPath}
+                onChange={(event) => setWordlistPath(event.target.value)}
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
+              Threads (máximo 4)
+              <input
+                type="number"
+                min={1}
+                max={4}
+                value={threads}
+                onChange={(event) => setThreads(Number(event.target.value))}
+                className={toolFieldClass}
+              />
+            </label>
+            <Button
+              type="button"
+              disabled={!token || !targetHost.trim() || loading}
+              onClick={() =>
+                run(async () => {
+                  if (!token) return;
+                  setCommandResult(
+                    await buildCredentialCommands(token, {
+                      target_host: targetHost.trim(),
+                      service,
+                      username: username.trim() || undefined,
+                      wordlist_path: wordlistPath.trim(),
+                      threads,
+                    })
+                  );
+                })
+              }
+            >
+              {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+              Montar comandos
+            </Button>
+            {commandResult && (
+              <div className="space-y-2 text-xs">
+                {[["Hydra", commandResult.hydra], ["Medusa", commandResult.medusa]].map(
+                  ([label, command]) => (
+                    <div key={label} className="space-y-1">
+                      <div className="flex items-center justify-between">
+                        <span className="font-semibold">{label}</span>
+                        <CopyTextButton value={command} />
+                      </div>
+                      <pre className="overflow-x-auto rounded bg-slate-950 p-2 text-[11px] text-slate-200">
+                        {command}
+                      </pre>
+                    </div>
+                  )
+                )}
+                <ul className="list-disc pl-5 text-amber-300 space-y-1">
+                  {commandResult.notes.map((note) => <li key={note}>{note}</li>)}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 1. Wireless Lab
+// ---------------------------------------------------------------------------
+
+function WirelessLabWorkspace({ token }: { token: string | null }) {
+  const [action, setAction] = useState("CAPTURE");
+  const [interfaceName, setInterfaceName] = useState("wlan0mon");
+  const [bssid, setBssid] = useState("AA:BB:CC:DD:EE:FF");
+  const [channel, setChannel] = useState(6);
+  const [captureFile, setCaptureFile] = useState("lab-capture");
+  const [wordlistPath, setWordlistPath] = useState("/usr/share/wordlists/rockyou.txt");
+  const [result, setResult] = useState<WirelessPlanResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleRun(event: React.FormEvent) {
+    event.preventDefault();
+    if (!token) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setResult(
+        await buildWirelessPlan(token, {
+          action,
+          interface: interfaceName,
+          bssid: bssid.trim() || undefined,
+          channel,
+          capture_file: captureFile,
+          wordlist_path: wordlistPath,
+        })
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha no plano wireless.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <RadioTower className="h-5 w-5 text-indigo-400" />
+          Wireless Lab · Monitor, Captura, Deauth e Handshake
+        </CardTitle>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Gera passos e comandos Aircrack-ng para laboratório autorizado. Nada é
+          executado pelo backend.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <form className="grid gap-3" onSubmit={handleRun}>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <label className="grid gap-1 text-xs font-medium">
+              Ação
+              <select
+                className={toolFieldClass}
+                value={action}
+                onChange={(event) => setAction(event.target.value)}
+              >
+                <option value="MONITOR">Ativar monitor mode</option>
+                <option value="CAPTURE">Capturar handshake</option>
+                <option value="DEAUTH">Deauth controlado</option>
+                <option value="HANDSHAKE">Validar handshake</option>
+                <option value="CRACK">Testar wordlist offline</option>
+              </select>
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
+              Interface
+              <input
+                className={toolFieldClass}
+                value={interfaceName}
+                onChange={(event) => setInterfaceName(event.target.value)}
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
+              BSSID
+              <input
+                className={toolFieldClass}
+                value={bssid}
+                onChange={(event) => setBssid(event.target.value)}
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+            <label className="grid gap-1 text-xs font-medium">
+              Canal
+              <input
+                type="number"
+                min={1}
+                max={200}
+                className={toolFieldClass}
+                value={channel}
+                onChange={(event) => setChannel(Number(event.target.value))}
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
+              Arquivo de captura
+              <input
+                className={toolFieldClass}
+                value={captureFile}
+                onChange={(event) => setCaptureFile(event.target.value)}
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
+              Wordlist
+              <input
+                className={toolFieldClass}
+                value={wordlistPath}
+                onChange={(event) => setWordlistPath(event.target.value)}
+              />
+            </label>
+          </div>
+          <Button type="submit" disabled={!token || loading}>
+            {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+            Gerar plano wireless
+          </Button>
+        </form>
+
+        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+
+        {result && (
+          <div className="space-y-3 border-t border-slate-200 dark:border-slate-800 pt-4 text-xs">
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200">
+              <strong>Aviso legal:</strong> {result.legal_warning}
+            </div>
+            <div>
+              <p className="font-semibold mb-1">Passos</p>
+              <ol className="list-decimal pl-5 space-y-1">
+                {result.steps.map((step) => <li key={step}>{step}</li>)}
+              </ol>
+            </div>
+            <div className="space-y-2">
+              <p className="font-semibold">Comandos</p>
+              {result.commands.map((command) => (
+                <div key={command} className="flex items-start gap-2">
+                  <pre className="flex-1 overflow-x-auto rounded bg-slate-950 p-2 text-[11px] text-slate-200">
+                    {command}
+                  </pre>
+                  <CopyTextButton value={command} />
+                </div>
+              ))}
+            </div>
+            <ul className="list-disc pl-5 text-amber-300 space-y-1">
+              {result.notes.map((note) => <li key={note}>{note}</li>)}
+            </ul>
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
 

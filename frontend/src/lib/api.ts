@@ -569,6 +569,209 @@ export async function runAttackLab(token: string, payload: AttackLabRequest) {
   return parseOrThrow<AttackLabResponse>(res, "Não foi possível executar o ataque controlado.");
 }
 
+export interface OsintDnsResult {
+  a: string[];
+  aaaa: string[];
+  mx: string[];
+  ns: string[];
+  txt: string[];
+  cname: string[];
+  soa: string[];
+  spf: string | null;
+  dmarc: string | null;
+}
+
+export interface OsintHttpResult {
+  reachable: boolean;
+  status_code: number | null;
+  final_url: string | null;
+  server: string | null;
+  powered_by: string | null;
+  title: string | null;
+  technologies: string[];
+  security_headers: Record<string, string>;
+  missing_security_headers: string[];
+  robots_txt: boolean;
+  sitemap_xml: boolean;
+  security_txt: boolean;
+  tls_verified: boolean;
+  error: string | null;
+}
+
+export interface OsintRdapResult {
+  statuses: string[];
+  registrar: string | null;
+  events: Record<string, string>;
+  nameservers: string[];
+}
+
+export interface OsintCertificateTransparencyResult {
+  count: number;
+  names: string[];
+}
+
+export interface OsintReconResponse {
+  target: string;
+  hostname: string;
+  resolved_ips: string[];
+  dns: OsintDnsResult;
+  http: OsintHttpResult;
+  rdap: OsintRdapResult | null;
+  certificate_transparency: OsintCertificateTransparencyResult | null;
+  findings: AttackFinding[];
+  summary: AttackSummary;
+}
+
+export interface WebPayloadItem {
+  payload_id: string;
+  category: string;
+  name: string;
+  payload: string;
+  encoded: string;
+  detection: string;
+  impact: string;
+  remediation: string;
+  waf_notes: string;
+}
+
+export interface WebPayloadResponse {
+  category: string;
+  encoding: string;
+  payloads: WebPayloadItem[];
+  curl_command: string | null;
+  safety_notes: string[];
+}
+
+export interface HashCandidate {
+  hash_type: string;
+  confidence: "HIGH" | "MEDIUM" | "LOW";
+  hashcat_mode: number | null;
+  john_format: string | null;
+  notes: string;
+}
+
+export interface HashIdentifyResponse {
+  candidates: HashCandidate[];
+  commands: string[];
+  notes: string[];
+}
+
+export interface WordlistResponse {
+  count: number;
+  words: string[];
+  notes: string[];
+}
+
+export interface CredentialCommandResponse {
+  hydra: string;
+  medusa: string;
+  notes: string[];
+}
+
+export interface WirelessPlanResponse {
+  action: string;
+  steps: string[];
+  commands: string[];
+  notes: string[];
+  legal_warning: string;
+}
+
+export async function runOsintRecon(
+  token: string,
+  payload: { target: string; include_rdap?: boolean; include_certificate_transparency?: boolean }
+) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/osint/recon`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  return parseOrThrow<OsintReconResponse>(res, "Não foi possível executar o reconhecimento OSINT.");
+}
+
+export async function generateWebPayloads(
+  token: string,
+  payload: {
+    category: string;
+    encoding: string;
+    target_url?: string;
+    method?: string;
+    parameter?: string;
+  }
+) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/attack/web-payloads`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  return parseOrThrow<WebPayloadResponse>(res, "Não foi possível gerar os payloads.");
+}
+
+export async function identifyHashTool(token: string, hash_value: string) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/attack/credentials/hash`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify({ hash_value }),
+  });
+  return parseOrThrow<HashIdentifyResponse>(res, "Não foi possível identificar o hash.");
+}
+
+export async function generateWordlistTool(
+  token: string,
+  payload: {
+    base_words: string[];
+    include_years?: boolean;
+    include_suffixes?: boolean;
+    leetspeak?: boolean;
+    max_results?: number;
+  }
+) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/attack/credentials/wordlist`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  return parseOrThrow<WordlistResponse>(res, "Não foi possível gerar a wordlist.");
+}
+
+export async function buildCredentialCommands(
+  token: string,
+  payload: {
+    target_host: string;
+    service: string;
+    username?: string;
+    wordlist_path?: string;
+    port?: number;
+    threads?: number;
+  }
+) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/attack/credentials/command`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  return parseOrThrow<CredentialCommandResponse>(res, "Não foi possível montar os comandos.");
+}
+
+export async function buildWirelessPlan(
+  token: string,
+  payload: {
+    action: string;
+    interface: string;
+    bssid?: string;
+    channel?: number;
+    ssid?: string;
+    capture_file?: string;
+    wordlist_path?: string;
+  }
+) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/attack/wireless/plan`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  return parseOrThrow<WirelessPlanResponse>(res, "Não foi possível montar o plano wireless.");
+}
+
 export async function fetchSystemStatus(): Promise<SystemStatusResponse> {
   const res = await fetch(`${API_BASE_URL}/system/status`, {
     cache: "no-store",
