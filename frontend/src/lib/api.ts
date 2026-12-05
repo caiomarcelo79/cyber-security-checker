@@ -772,6 +772,41 @@ export async function buildWirelessPlan(
   return parseOrThrow<WirelessPlanResponse>(res, "Não foi possível montar o plano wireless.");
 }
 
+export interface DosLabResponse {
+  target: string;
+  duration_seconds: number;
+  total_requests: number;
+  successful_requests: number;
+  failed_requests: number;
+  status_codes: Record<string, number>;
+  average_latency_ms: number;
+  p95_latency_ms: number;
+  requests_per_second: number;
+  error_rate_percent: number;
+  limits: Record<string, number>;
+  notes: string[];
+  legal_warning: string;
+}
+
+export async function runDosLab(
+  token: string,
+  payload: {
+    asset_id: string;
+    duration_seconds?: number;
+    concurrency?: number;
+    requests_per_second?: number;
+    path?: string;
+    method?: "GET" | "HEAD";
+  }
+) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/attack/dos-lab`, {
+    method: "POST",
+    headers: authHeaders(token),
+    body: JSON.stringify(payload),
+  });
+  return parseOrThrow<DosLabResponse>(res, "Não foi possível executar o stress test.");
+}
+
 export async function fetchSystemStatus(): Promise<SystemStatusResponse> {
   const res = await fetch(`${API_BASE_URL}/system/status`, {
     cache: "no-store",

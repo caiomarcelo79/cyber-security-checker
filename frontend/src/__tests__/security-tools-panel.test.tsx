@@ -26,6 +26,7 @@ it("renderiza o hub Segurança & Ferramentas SOC", () => {
   expect(screen.getByText("Web Payload Lab")).toBeInTheDocument();
   expect(screen.getByText("Credential Lab")).toBeInTheDocument();
   expect(screen.getByText("Wireless Lab")).toBeInTheDocument();
+  expect(screen.getByText("DoS Resilience Lab")).toBeInTheDocument();
   expect(screen.getByText(/Catálogo inspirado em distros de hacking/)).toBeInTheDocument();
   expect(screen.getByText("Kali Linux")).toBeInTheDocument();
   expect(screen.getAllByText("BlackArch").length).toBeGreaterThan(0);
@@ -342,6 +343,63 @@ it("identifica hash no Credential Lab", async () => {
   expect(screen.getAllByText(/hashcat -m 3200/).length).toBeGreaterThan(0);
   expect(fetchMock).toHaveBeenCalledWith(
     expect.stringContaining("/security-tools/attack/credentials/hash"),
+    expect.objectContaining({ method: "POST" })
+  );
+});
+
+it("executa stress test limitado no DoS Resilience Lab", async () => {
+  const fetchMock = vi.fn(async () =>
+    Response.json({
+      target: "http://lab-target/",
+      duration_seconds: 1,
+      total_requests: 5,
+      successful_requests: 4,
+      failed_requests: 1,
+      status_codes: { "200": 4, "503": 1 },
+      average_latency_ms: 12.5,
+      p95_latency_ms: 20.0,
+      requests_per_second: 5.0,
+      error_rate_percent: 20.0,
+      limits: {
+        max_duration_seconds: 10,
+        max_concurrency: 5,
+        max_requests_per_second: 20,
+      },
+      notes: ["Teste limitado."],
+      legal_warning: "Use somente em laboratório.",
+    })
+  );
+  vi.stubGlobal("fetch", fetchMock);
+  const labAsset = {
+    id: "dos-lab-1",
+    organization_id: "org-1",
+    name: "Alvo de stress",
+    target_url: "http://lab-target",
+    hostname: "lab-target",
+    asset_type: "DOMAIN" as const,
+    environment: "LAB" as const,
+    owner_name: "Equipe",
+    owner_email: "ops@lab.local",
+    tags: [],
+    excluded_paths: [],
+    risk_score: 0,
+    authorization_status: "VERIFIED" as const,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  render(<SecurityToolsPanel token="test-token" assets={[labAsset]} />);
+  fireEvent.click(screen.getByRole("button", { name: /DoS Resilience Lab/i }));
+  fireEvent.change(screen.getByLabelText("Ativo LAB"), {
+    target: { value: "dos-lab-1" },
+  });
+  fireEvent.click(
+    screen.getByRole("button", { name: /Executar stress test controlado/i })
+  );
+
+  expect(await screen.findByText("Requisições")).toBeInTheDocument();
+  expect(screen.getByText("20%")).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledWith(
+    expect.stringContaining("/security-tools/attack/dos-lab"),
     expect.objectContaining({ method: "POST" })
   );
 });

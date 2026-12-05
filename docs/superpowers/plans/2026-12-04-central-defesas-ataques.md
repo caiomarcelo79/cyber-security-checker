@@ -31,6 +31,19 @@ Nenhum hash é quebrado e nenhum comando é executado.
 
 Gera passos e comandos Aircrack-ng para monitor mode, captura de handshake, deauth controlado, validação e teste offline de wordlist. BSSID, canal, interface e caminhos são validados. O backend não executa os comandos.
 
+### DoS Resilience Lab
+
+Stress test HTTP estritamente limitado para medir resiliência em ativo `LAB`:
+
+- Somente `GET`/`HEAD`.
+- Duração máxima de 10 segundos.
+- Concorrência máxima de 5.
+- Taxa máxima de 20 requisições por segundo.
+- Parada automática quando mais de 50% das requisições falham após 20 amostras.
+- Sem SYN flood, UDP flood, spoofing, amplificação ou slowloris.
+
+O resultado mostra requisições totais, sucessos, falhas, códigos HTTP, latência média, P95, RPS real e taxa de erro. O endpoint é bloqueado em produção e exige ativo `LAB` com autorização.
+
 ## Guardrails
 
 - Todas as rotas exigem sessão de usuário e papel mínimo `SECURITY_ANALYST`.

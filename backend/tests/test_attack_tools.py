@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session
-from test_ssh_audits import register
+from test_ssh_audits import authorize_lab, create_lab_asset, register
 
 from app.api.v1 import security_tools_routes
+from app.models.entities import Asset
 from app.schemas.attack_tools import (
     AttackToolSummary,
     CredentialCommandRequest,
+    DosLabResponse,
     HashIdentifyRequest,
     OsintDnsResult,
     OsintHttpResult,
@@ -25,6 +31,7 @@ from app.services.attack_tools_logic import (
     generate_wordlist,
     identify_hash,
 )
+from app.services.dos_lab_service import run_bounded_dos_lab
 
 
 def test_web_payload_lab_encodes_and_builds_curl_without_execution() -> None:
@@ -235,3 +242,99 @@ def test_osint_route_uses_unrestricted_mode_and_audits(
 
     logs = client.get("/api/v1/audit-logs", headers=owner).json()
     assert any(entry["action"] == "OSINT_RECON_REQUESTED" for entry in logs)
+
+
+@pytest.mark.asyncio
+async def test_dos_lab_caps_requests_and_measures_success() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"ok": True}, request=request)
+
+    result = await run_bounded_dos_lab(
+        "http://lab-target",
+        duration_seconds=1,
+        concurrency=2,
+        requests_per_second=5,
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert 0 < result.total_requests <= 5
+    assert result.successful_requests == result.total_requests
+    assert result.failed_requests == 0
+    assert result.error_rate_percent == 0
+    assert result.status_codes == {"200": result.total_requests}
+    assert result.limits["max_requests_per_second"] == 20
+
+
+@pytest.mark.asyncio
+async def test_dos_lab_counts_connection_failures_and_stops() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("lab target down", request=request)
+
+    result = await run_bounded_dos_lab(
+        "http://lab-target",
+        duration_seconds=1,
+        concurrency=2,
+        requests_per_second=20,
+        transport=httpx.MockTransport(handler),
+    )
+
+    assert 0 < result.total_requests <= 20
+    assert result.failed_requests == result.total_requests
+    assert result.successful_requests == 0
+    assert result.error_rate_percent == 100.0
+    assert result.status_codes.get("ERROR") == result.total_requests
+
+
+def test_dos_lab_route_requires_lab_asset_and_audits(
+    client: TestClient, db_session: Session, monkeypatch
+) -> None:
+    owner = register(client, "dos-lab@lab.local")
+    asset_url = create_lab_asset(client, owner)
+    asset_id = asset_url.rsplit("/", 1)[-1]
+    authorize_lab(client, owner, asset_url)
+    fake = AsyncMock(
+        return_value=DosLabResponse(
+            target="http://lab-target/",
+            duration_seconds=1.0,
+            total_requests=3,
+            successful_requests=3,
+            failed_requests=0,
+            status_codes={"200": 3},
+            average_latency_ms=10.0,
+            p95_latency_ms=12.0,
+            requests_per_second=3.0,
+            error_rate_percent=0.0,
+            limits={"max_duration_seconds": 10},
+            notes=["teste"],
+            legal_warning="lab",
+        )
+    )
+    monkeypatch.setattr(security_tools_routes, "run_bounded_dos_lab", fake)
+
+    response = client.post(
+        "/api/v1/security-tools/attack/dos-lab",
+        headers=owner,
+        json={
+            "asset_id": asset_id,
+            "duration_seconds": 1,
+            "concurrency": 2,
+            "requests_per_second": 3,
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["successful_requests"] == 3
+    assert fake.await_count == 1
+    logs = client.get("/api/v1/audit-logs", headers=owner).json()
+    assert any(entry["action"] == "DOS_LAB_REQUESTED" for entry in logs)
+
+    asset = db_session.get(Asset, asset_id)
+    assert asset is not None
+    asset.environment = "STAGING"
+    db_session.commit()
+    blocked = client.post(
+        "/api/v1/security-tools/attack/dos-lab",
+        headers=owner,
+        json={"asset_id": asset_id, "duration_seconds": 1},
+    )
+    assert blocked.status_code == 403

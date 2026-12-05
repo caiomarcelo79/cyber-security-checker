@@ -277,3 +277,40 @@ class WirelessPlanResponse(BaseModel):
     commands: list[str] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)
     legal_warning: str
+
+
+# ---------------------------------------------------------------------------
+# DoS Resilience Lab
+# ---------------------------------------------------------------------------
+
+
+class DosLabRequest(BaseModel):
+    """Stress test HTTP limitado para medir resiliência em ativo LAB."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: str = Field(..., min_length=1, max_length=64)
+    duration_seconds: int = Field(default=5, ge=1, le=10)
+    concurrency: int = Field(default=3, ge=1, le=5)
+    requests_per_second: int = Field(default=10, ge=1, le=20)
+    path: str = Field(default="/", max_length=200)
+    method: Literal["GET", "HEAD"] = "GET"
+
+
+class DosLabResponse(BaseModel):
+    """Resultado de um stress test HTTP controlado, sem técnicas de DoS destrutivo."""
+
+    target: str
+    duration_seconds: float
+    total_requests: int
+    successful_requests: int
+    failed_requests: int
+    status_codes: dict[str, int] = Field(default_factory=dict)
+    average_latency_ms: float
+    p95_latency_ms: float
+    requests_per_second: float
+    error_rate_percent: float
+    limits: dict[str, int] = Field(default_factory=dict)
+    notes: list[str] = Field(default_factory=list)
+    legal_warning: str
+

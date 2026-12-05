@@ -10,6 +10,7 @@ import {
   Copy,
   Crosshair,
   Fingerprint,
+  Flame,
   Globe2,
   Hash,
   KeyRound,
@@ -41,6 +42,7 @@ import {
   type CredentialCommandResponse,
   type DdosAnalyzeResponse,
   type DdosPostureConfig,
+  type DosLabResponse,
   fetchHostWifiBridgeScan,
   fetchPentestPlan,
   type FirewallAnalyzeResponse,
@@ -55,6 +57,7 @@ import {
   type PasswordAnalyzeResponse,
   type PasswordGenerateResponse,
   type PentestPlanResponse,
+  runDosLab,
   runOsintRecon,
   scanLocalWifiTool,
   type WebPayloadResponse,
@@ -74,6 +77,7 @@ type SecurityToolId =
   | "weblab"
   | "credentials"
   | "wirelesslab"
+  | "doslab"
   | "pentest"
   | "password"
   | "forensics"
@@ -172,6 +176,17 @@ const TOOL_CARDS: ToolCardSpec[] = [
     iconColor: "text-indigo-400",
     borderActive: "border-indigo-500/50 bg-indigo-500/5",
     Icon: RadioTower,
+  },
+  {
+    id: "doslab",
+    category: "ATTACK",
+    title: "DoS Resilience Lab",
+    subtitle: "Stress test HTTP limitado em LAB",
+    badge: "LAB",
+    iconBg: "bg-red-500/15 border-red-500/30",
+    iconColor: "text-red-400",
+    borderActive: "border-red-500/50 bg-red-500/5",
+    Icon: Flame,
   },
   {
     id: "pentest",
@@ -573,6 +588,7 @@ export function SecurityToolsPanel({
       {activeTool === "weblab" && <WebPayloadWorkspace token={token} />}
       {activeTool === "credentials" && <CredentialLabWorkspace token={token} />}
       {activeTool === "wirelesslab" && <WirelessLabWorkspace token={token} />}
+      {activeTool === "doslab" && <DosLabWorkspace token={token} assets={assets} />}
       {activeTool === "pentest" && (
         <PentestAssistantWorkspace
           token={token}
@@ -1426,6 +1442,218 @@ function WirelessLabWorkspace({ token }: { token: string | null }) {
                   <CopyTextButton value={command} />
                 </div>
               ))}
+            </div>
+            <ul className="list-disc pl-5 text-amber-300 space-y-1">
+              {result.notes.map((note) => <li key={note}>{note}</li>)}
+            </ul>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 1. DoS Resilience Lab
+// ---------------------------------------------------------------------------
+
+function DosLabWorkspace({
+  token,
+  assets,
+}: {
+  token: string | null;
+  assets: AssetResponse[];
+}) {
+  const labAssets = assets.filter(
+    (asset) => asset.environment === "LAB" && asset.authorization_status === "VERIFIED"
+  );
+  const [assetId, setAssetId] = useState("");
+  const [duration, setDuration] = useState(5);
+  const [concurrency, setConcurrency] = useState(3);
+  const [rps, setRps] = useState(10);
+  const [path, setPath] = useState("/");
+  const [method, setMethod] = useState<"GET" | "HEAD">("GET");
+  const [result, setResult] = useState<DosLabResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleRun(event: React.FormEvent) {
+    event.preventDefault();
+    if (!token || !assetId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setResult(
+        await runDosLab(token, {
+          asset_id: assetId,
+          duration_seconds: duration,
+          concurrency,
+          requests_per_second: rps,
+          path,
+          method,
+        })
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha no stress test.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base">
+          <Flame className="h-5 w-5 text-red-400" />
+          DoS Resilience Lab · Stress Test HTTP Controlado
+        </CardTitle>
+        <p className="text-xs text-slate-500 dark:text-slate-400">
+          Mede latência e taxa de erro com limites rígidos. Não implementa SYN flood,
+          UDP flood, spoofing ou amplificação.
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="rounded-md border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
+          <strong>Limites fixos:</strong> somente ativo LAB, HTTP GET/HEAD, máximo 10s,
+          5 conexões e 20 req/s. O teste para automaticamente se a taxa de erro passar de
+          50% após 20 amostras.
+        </div>
+
+        {labAssets.length === 0 ? (
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Cadastre e verifique um ativo LAB para habilitar o stress test.
+          </p>
+        ) : (
+          <form className="grid gap-3" onSubmit={handleRun}>
+            <label className="grid gap-1 text-xs font-medium">
+              Ativo LAB
+              <select
+                className={toolFieldClass}
+                value={assetId}
+                onChange={(event) => setAssetId(event.target.value)}
+                required
+              >
+                <option value="">Selecione um ativo LAB verificado</option>
+                {labAssets.map((asset) => (
+                  <option key={asset.id} value={asset.id}>
+                    {asset.name} ({asset.hostname})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+              <label className="grid gap-1 text-xs font-medium">
+                Duração (s) — máx. 10
+                <input
+                  type="number"
+                  min={1}
+                  max={10}
+                  className={toolFieldClass}
+                  value={duration}
+                  onChange={(event) => setDuration(Number(event.target.value))}
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-medium">
+                Concorrência — máx. 5
+                <input
+                  type="number"
+                  min={1}
+                  max={5}
+                  className={toolFieldClass}
+                  value={concurrency}
+                  onChange={(event) => setConcurrency(Number(event.target.value))}
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-medium">
+                Requisições/s — máx. 20
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  className={toolFieldClass}
+                  value={rps}
+                  onChange={(event) => setRps(Number(event.target.value))}
+                />
+              </label>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+              <label className="grid gap-1 text-xs font-medium">
+                Caminho
+                <input
+                  className={toolFieldClass}
+                  value={path}
+                  onChange={(event) => setPath(event.target.value)}
+                />
+              </label>
+              <label className="grid gap-1 text-xs font-medium">
+                Método
+                <select
+                  className={toolFieldClass}
+                  value={method}
+                  onChange={(event) => setMethod(event.target.value as "GET" | "HEAD")}
+                >
+                  <option value="GET">GET</option>
+                  <option value="HEAD">HEAD</option>
+                </select>
+              </label>
+            </div>
+            <Button type="submit" disabled={!token || !assetId || loading}>
+              {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+              Executar stress test controlado
+            </Button>
+          </form>
+        )}
+
+        {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
+
+        {result && (
+          <div className="space-y-3 border-t border-slate-200 dark:border-slate-800 pt-4 text-xs">
+            <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-amber-200">
+              {result.legal_warning}
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <div className="rounded border border-slate-200 dark:border-slate-800 p-2">
+                <p className="text-slate-500">Requisições</p>
+                <p className="text-lg font-semibold">{result.total_requests}</p>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-800 p-2">
+                <p className="text-slate-500">Sucesso</p>
+                <p className="text-lg font-semibold text-emerald-400">{result.successful_requests}</p>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-800 p-2">
+                <p className="text-slate-500">Falhas</p>
+                <p className="text-lg font-semibold text-red-400">{result.failed_requests}</p>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-800 p-2">
+                <p className="text-slate-500">Erro</p>
+                <p className="text-lg font-semibold">{result.error_rate_percent}%</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+              <div className="rounded border border-slate-200 dark:border-slate-800 p-2">
+                <p className="text-slate-500">Latência média</p>
+                <p className="font-semibold">{result.average_latency_ms} ms</p>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-800 p-2">
+                <p className="text-slate-500">P95</p>
+                <p className="font-semibold">{result.p95_latency_ms} ms</p>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-800 p-2">
+                <p className="text-slate-500">RPS real</p>
+                <p className="font-semibold">{result.requests_per_second}</p>
+              </div>
+              <div className="rounded border border-slate-200 dark:border-slate-800 p-2">
+                <p className="text-slate-500">Duração</p>
+                <p className="font-semibold">{result.duration_seconds}s</p>
+              </div>
+            </div>
+            <div>
+              <p className="font-semibold mb-1">Códigos de resposta</p>
+              <div className="flex flex-wrap gap-1">
+                {Object.entries(result.status_codes).map(([code, count]) => (
+                  <Badge key={code} variant="outline">{code}: {count}</Badge>
+                ))}
+              </div>
             </div>
             <ul className="list-disc pl-5 text-amber-300 space-y-1">
               {result.notes.map((note) => <li key={note}>{note}</li>)}

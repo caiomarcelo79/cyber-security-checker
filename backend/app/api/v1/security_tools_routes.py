@@ -23,6 +23,8 @@ from app.models.entities import Asset
 from app.schemas.attack_tools import (
     CredentialCommandRequest,
     CredentialCommandResponse,
+    DosLabRequest,
+    DosLabResponse,
     HashIdentifyRequest,
     HashIdentifyResponse,
     OsintReconRequest,
@@ -61,6 +63,7 @@ from app.services.attack_tools_logic import (
     generate_wordlist,
     identify_hash,
 )
+from app.services.dos_lab_service import run_bounded_dos_lab
 from app.services.network_inventory import (
     MAX_CAPTURE_BYTES,
     attack_lab_scan,
@@ -519,3 +522,44 @@ def post_wireless_plan(
         metadata={"action": payload.action, "interface": payload.interface},
     )
     return result
+
+
+@router.post("/attack/dos-lab", response_model=DosLabResponse)
+async def post_dos_lab(
+    payload: DosLabRequest,
+    db: DbSessionDep,
+    principal: AnalystDep,
+) -> DosLabResponse:
+    """Executa stress test HTTP limitado em ativo LAB, com parada automática."""
+    _require_operator(principal)
+    if get_settings().is_production:
+        raise HTTPException(403, "O stress test está desabilitado em produção.")
+    asset = _load_authorized_asset(db, principal, payload.asset_id)
+    if asset.environment != "LAB":
+        raise HTTPException(403, "O DoS Resilience Lab aceita apenas ativos de ambiente LAB.")
+    ScanOrchestrator._verify_asset_authorization_gate(
+        db, asset, principal.user.id, principal.client_ip
+    )
+    _record_tool_audit(
+        db,
+        principal,
+        action="DOS_LAB_REQUESTED",
+        resource_id=asset.id,
+        metadata={
+            "hostname": asset.hostname,
+            "duration_seconds": payload.duration_seconds,
+            "concurrency": payload.concurrency,
+            "requests_per_second": payload.requests_per_second,
+        },
+    )
+    try:
+        return await run_bounded_dos_lab(
+            asset.target_url,
+            duration_seconds=payload.duration_seconds,
+            concurrency=payload.concurrency,
+            requests_per_second=payload.requests_per_second,
+            path=payload.path,
+            method=payload.method,
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
