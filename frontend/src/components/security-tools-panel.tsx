@@ -42,7 +42,9 @@ import {
   type CredentialCommandResponse,
   type DdosAnalyzeResponse,
   type DdosPostureConfig,
+  type DosLabLimitsResponse,
   type DosLabResponse,
+  fetchDosLabLimits,
   fetchHostWifiBridgeScan,
   fetchPentestPlan,
   type FirewallAnalyzeResponse,
@@ -1476,6 +1478,33 @@ function DosLabWorkspace({
   const [result, setResult] = useState<DosLabResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [limits, setLimits] = useState<DosLabLimitsResponse>({
+    max_duration_seconds: 10,
+    max_concurrency: 5,
+    max_requests_per_second: 20,
+    absolute_max_duration_seconds: 60,
+    absolute_max_concurrency: 20,
+    absolute_max_requests_per_second: 100,
+  });
+
+  useEffect(() => {
+    if (!token) return;
+    let active = true;
+    fetchDosLabLimits(token)
+      .then((loaded) => {
+        if (!active) return;
+        setLimits(loaded);
+        setDuration((value) => Math.min(value, loaded.max_duration_seconds));
+        setConcurrency((value) => Math.min(value, loaded.max_concurrency));
+        setRps((value) => Math.min(value, loaded.max_requests_per_second));
+      })
+      .catch(() => {
+        // Mantém os limites padrão se a consulta falhar.
+      });
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   async function handleRun(event: React.FormEvent) {
     event.preventDefault();
@@ -1515,8 +1544,10 @@ function DosLabWorkspace({
       <CardContent className="space-y-4">
         <div className="rounded-md border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
           <strong>Limites máximos por execução:</strong> somente ativo LAB, HTTP GET/HEAD,
-          até 10s, 5 conexões e 20 req/s. Ajuste os parâmetros abaixo até esses tetos. O
-          teste para automaticamente se a taxa de erro passar de 50% após 20 amostras.
+          até {limits.max_duration_seconds}s, {limits.max_concurrency} conexões e{" "}
+          {limits.max_requests_per_second} req/s. Ajuste os parâmetros abaixo até esses
+          tetos. O teste para automaticamente se a taxa de erro passar de 50% após 20
+          amostras.
         </div>
 
         {labAssets.length === 0 && (
@@ -1583,12 +1614,13 @@ function DosLabWorkspace({
               size="sm"
               variant="outline"
               onClick={() => {
-                setDuration(10);
-                setConcurrency(5);
-                setRps(20);
+                setDuration(limits.max_duration_seconds);
+                setConcurrency(limits.max_concurrency);
+                setRps(limits.max_requests_per_second);
               }}
             >
-              Máximo · 10s · 5 · 20/s
+              Máximo · {limits.max_duration_seconds}s · {limits.max_concurrency} ·{" "}
+              {limits.max_requests_per_second}/s
             </Button>
           </div>
 
@@ -1599,33 +1631,33 @@ function DosLabWorkspace({
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
             <label className="grid gap-1 text-xs font-medium">
-              Duração (s) — máx. 10
+              Duração (s) — máx. {limits.max_duration_seconds}
               <input
                 type="number"
                 min={1}
-                max={10}
+                max={limits.max_duration_seconds}
                 className={toolFieldClass}
                 value={duration}
                 onChange={(event) => setDuration(Number(event.target.value))}
               />
             </label>
             <label className="grid gap-1 text-xs font-medium">
-              Concorrência — máx. 5
+              Concorrência — máx. {limits.max_concurrency}
               <input
                 type="number"
                 min={1}
-                max={5}
+                max={limits.max_concurrency}
                 className={toolFieldClass}
                 value={concurrency}
                 onChange={(event) => setConcurrency(Number(event.target.value))}
               />
             </label>
             <label className="grid gap-1 text-xs font-medium">
-              Requisições/s — máx. 20
+              Requisições/s — máx. {limits.max_requests_per_second}
               <input
                 type="number"
                 min={1}
-                max={20}
+                max={limits.max_requests_per_second}
                 className={toolFieldClass}
                 value={rps}
                 onChange={(event) => setRps(Number(event.target.value))}

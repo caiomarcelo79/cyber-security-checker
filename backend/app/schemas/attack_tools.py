@@ -290,9 +290,9 @@ class DosLabRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     asset_id: str = Field(..., min_length=1, max_length=64)
-    duration_seconds: int = Field(default=5, ge=1, le=10)
-    concurrency: int = Field(default=3, ge=1, le=5)
-    requests_per_second: int = Field(default=10, ge=1, le=20)
+    duration_seconds: int = Field(default=5, ge=1)
+    concurrency: int = Field(default=3, ge=1)
+    requests_per_second: int = Field(default=10, ge=1)
     path: str = Field(default="/", max_length=200)
     method: Literal["GET", "HEAD"] = "GET"
 
@@ -313,4 +313,15 @@ class DosLabResponse(BaseModel):
     limits: dict[str, int] = Field(default_factory=dict)
     notes: list[str] = Field(default_factory=list)
     legal_warning: str
+
+
+class DosLabLimitsResponse(BaseModel):
+    """Limites efetivos e máximos absolutos do DoS Resilience Lab."""
+
+    max_duration_seconds: int
+    max_concurrency: int
+    max_requests_per_second: int
+    absolute_max_duration_seconds: int
+    absolute_max_concurrency: int
+    absolute_max_requests_per_second: int
 

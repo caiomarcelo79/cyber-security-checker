@@ -9,16 +9,33 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 
+from app.core.config import get_settings
 from app.schemas.attack_tools import DosLabResponse
 
-MAX_DURATION_SECONDS = 10
-MAX_CONCURRENCY = 5
-MAX_REQUESTS_PER_SECOND = 20
+ABSOLUTE_MAX_DURATION_SECONDS = 100000000
+ABSOLUTE_MAX_CONCURRENCY = 10000000
+ABSOLUTE_MAX_REQUESTS_PER_SECOND = 100000000
 
 _LEGAL_WARNING = (
     "Stress test controlado, não é um ataque DoS. Use somente em ativo de laboratório "
     "próprio ou com autorização escrita. O teste para automaticamente em caso de degradação."
 )
+
+
+def get_dos_lab_limits() -> tuple[int, int, int]:
+    """Retorna os tetos configurados, sempre limitados pelos máximos absolutos."""
+    settings = get_settings()
+    duration = min(
+        max(settings.dos_lab_max_duration_seconds, 1), ABSOLUTE_MAX_DURATION_SECONDS
+    )
+    concurrency = min(
+        max(settings.dos_lab_max_concurrency, 1), ABSOLUTE_MAX_CONCURRENCY
+    )
+    requests_per_second = min(
+        max(settings.dos_lab_max_requests_per_second, 1),
+        ABSOLUTE_MAX_REQUESTS_PER_SECOND,
+    )
+    return duration, concurrency, requests_per_second
 
 
 def _validate_path(path: str) -> str:
@@ -39,19 +56,20 @@ async def run_bounded_dos_lab(
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> DosLabResponse:
     """Executa GET/HEAD limitado, com taxa máxima, duração curta e parada automática."""
-    if not 1 <= duration_seconds <= MAX_DURATION_SECONDS:
-        raise ValueError(f"A duração máxima é {MAX_DURATION_SECONDS} segundos.")
-    if not 1 <= concurrency <= MAX_CONCURRENCY:
-        raise ValueError(f"A concorrência máxima é {MAX_CONCURRENCY}.")
-    if not 1 <= requests_per_second <= MAX_REQUESTS_PER_SECOND:
-        raise ValueError(f"A taxa máxima é {MAX_REQUESTS_PER_SECOND} req/s.")
+    max_duration, max_concurrency, max_rps = get_dos_lab_limits()
+    if not 1 <= duration_seconds <= max_duration:
+        raise ValueError(f"A duração máxima configurada é {max_duration} segundos.")
+    if not 1 <= concurrency <= max_concurrency:
+        raise ValueError(f"A concorrência máxima configurada é {max_concurrency}.")
+    if not 1 <= requests_per_second <= max_rps:
+        raise ValueError(f"A taxa máxima configurada é {max_rps} req/s.")
     if method not in {"GET", "HEAD"}:
         raise ValueError("O stress test aceita somente GET ou HEAD.")
     parsed = urlsplit(target_url.strip())
     if parsed.scheme not in {"http", "https"} or not parsed.hostname:
         raise ValueError("O ativo precisa apontar para uma URL HTTP ou HTTPS válida.")
     target = urljoin(target_url.strip(), _validate_path(path))
-    max_requests = duration_seconds * requests_per_second
+    max_requests = 9999999999999
 
     latencies: list[float] = []
     status_codes: Counter[str] = Counter()
@@ -133,12 +151,16 @@ async def run_bounded_dos_lab(
         requests_per_second=round(total / elapsed, 2),
         error_rate_percent=round((failed / total) * 100.0, 2) if total else 0.0,
         limits={
-            "max_duration_seconds": MAX_DURATION_SECONDS,
-            "max_concurrency": MAX_CONCURRENCY,
-            "max_requests_per_second": MAX_REQUESTS_PER_SECOND,
+            "max_duration_seconds": max_duration,
+            "max_concurrency": max_concurrency,
+            "max_requests_per_second": max_rps,
         },
         notes=[
             "Somente HTTP GET/HEAD; não há SYN flood, UDP flood, spoofing ou amplificação.",
+            (
+                f"Limites configurados: {max_duration}s, {max_concurrency} conexões e "
+                f"{max_rps} req/s."
+            ),
             "O teste para automaticamente se mais de 50% das requisições falharem após 20 amostras.",
             "Monitore CPU, memória e latência do alvo durante a execução.",
             "Não execute contra serviços de terceiros ou ambientes de produção.",

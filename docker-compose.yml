@@ -47,6 +47,9 @@ services:
       SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-replace-in-production-with-64-hex-chars}
       REPORTS_DIR: /workspace/backend/data/reports
       UNRESTRICTED_TARGETS: "${UNRESTRICTED_TARGETS:-true}"
+      DOS_LAB_MAX_DURATION: "${DOS_LAB_MAX_DURATION:-100000}"
+      DOS_LAB_MAX_CONCURRENCY: "${DOS_LAB_MAX_CONCURRENCY:-10000000}"
+      DOS_LAB_MAX_RPS: "${DOS_LAB_MAX_RPS:-100000000}"
       BLOCK_PRIVATE_NETWORKS: "true"
       ALLOW_LOCAL_LAB_TARGETS: "true"
       LAB_ALLOWED_HOSTS: "lab-target,localhost-lab.internal,127.0.0.1,localhost"
@@ -83,6 +86,9 @@ services:
       SECRET_KEY: ${SECRET_KEY:-dev-only-secret-key-replace-in-production-with-64-hex-chars}
       REPORTS_DIR: /workspace/backend/data/reports
       UNRESTRICTED_TARGETS: "${UNRESTRICTED_TARGETS:-true}"
+      DOS_LAB_MAX_DURATION: "${DOS_LAB_MAX_DURATION:-999999}"
+      DOS_LAB_MAX_CONCURRENCY: "${DOS_LAB_MAX_CONCURRENCY:-9999999}"
+      DOS_LAB_MAX_RPS: "${DOS_LAB_MAX_RPS:-99999999}"
       BLOCK_PRIVATE_NETWORKS: "true"
       ALLOW_LOCAL_LAB_TARGETS: ${ALLOW_LOCAL_LAB_TARGETS:-true}
       LAB_ALLOWED_HOSTS: "lab-target,localhost-lab.internal,127.0.0.1,localhost"

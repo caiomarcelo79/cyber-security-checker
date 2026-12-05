@@ -788,6 +788,25 @@ export interface DosLabResponse {
   legal_warning: string;
 }
 
+export interface DosLabLimitsResponse {
+  max_duration_seconds: number;
+  max_concurrency: number;
+  max_requests_per_second: number;
+  absolute_max_duration_seconds: number;
+  absolute_max_concurrency: number;
+  absolute_max_requests_per_second: number;
+}
+
+export async function fetchDosLabLimits(token: string) {
+  const res = await fetch(`${API_BASE_URL}/security-tools/attack/dos-lab/limits`, {
+    headers: authHeaders(token),
+  });
+  return parseOrThrow<DosLabLimitsResponse>(
+    res,
+    "Não foi possível consultar os limites do stress test."
+  );
+}
+
 export async function runDosLab(
   token: string,
   payload: {

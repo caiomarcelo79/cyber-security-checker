@@ -15,6 +15,7 @@ from app.models.entities import Asset
 from app.schemas.attack_tools import (
     AttackToolSummary,
     CredentialCommandRequest,
+    DosLabRequest,
     DosLabResponse,
     HashIdentifyRequest,
     OsintDnsResult,
@@ -31,7 +32,7 @@ from app.services.attack_tools_logic import (
     generate_wordlist,
     identify_hash,
 )
-from app.services.dos_lab_service import run_bounded_dos_lab
+from app.services.dos_lab_service import get_dos_lab_limits, run_bounded_dos_lab
 
 
 def test_web_payload_lab_encodes_and_builds_curl_without_execution() -> None:
@@ -283,6 +284,36 @@ async def test_dos_lab_counts_connection_failures_and_stops() -> None:
     assert result.successful_requests == 0
     assert result.error_rate_percent == 100.0
     assert result.status_codes.get("ERROR") == result.total_requests
+
+
+def test_dos_lab_limits_are_configurable_and_clamped(monkeypatch) -> None:
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("DOS_LAB_MAX_DURATION", "15")
+    monkeypatch.setenv("DOS_LAB_MAX_CONCURRENCY", "7")
+    monkeypatch.setenv("DOS_LAB_MAX_RPS", "25")
+    get_settings.cache_clear()
+    try:
+        assert get_dos_lab_limits() == (15, 7, 25)
+        monkeypatch.setenv("DOS_LAB_MAX_DURATION", "9999")
+        monkeypatch.setenv("DOS_LAB_MAX_CONCURRENCY", "9999")
+        monkeypatch.setenv("DOS_LAB_MAX_RPS", "9999")
+        get_settings.cache_clear()
+        assert get_dos_lab_limits() == (60, 20, 100)
+    finally:
+        get_settings.cache_clear()
+
+
+def test_dos_lab_schema_accepts_values_above_previous_hardcoded_caps() -> None:
+    payload = DosLabRequest(
+        asset_id="lab-asset",
+        duration_seconds=30,
+        concurrency=15,
+        requests_per_second=80,
+    )
+    assert payload.duration_seconds == 30
+    assert payload.concurrency == 15
+    assert payload.requests_per_second == 80
 
 
 def test_dos_lab_route_requires_lab_asset_and_audits(

@@ -23,6 +23,7 @@ from app.models.entities import Asset
 from app.schemas.attack_tools import (
     CredentialCommandRequest,
     CredentialCommandResponse,
+    DosLabLimitsResponse,
     DosLabRequest,
     DosLabResponse,
     HashIdentifyRequest,
@@ -63,7 +64,13 @@ from app.services.attack_tools_logic import (
     generate_wordlist,
     identify_hash,
 )
-from app.services.dos_lab_service import run_bounded_dos_lab
+from app.services.dos_lab_service import (
+    ABSOLUTE_MAX_CONCURRENCY,
+    ABSOLUTE_MAX_DURATION_SECONDS,
+    ABSOLUTE_MAX_REQUESTS_PER_SECOND,
+    get_dos_lab_limits,
+    run_bounded_dos_lab,
+)
 from app.services.network_inventory import (
     MAX_CAPTURE_BYTES,
     attack_lab_scan,
@@ -522,6 +529,21 @@ def post_wireless_plan(
         metadata={"action": payload.action, "interface": payload.interface},
     )
     return result
+
+
+@router.get("/attack/dos-lab/limits", response_model=DosLabLimitsResponse)
+def get_dos_lab_limits_endpoint(principal: AnalystDep) -> DosLabLimitsResponse:
+    """Retorna os tetos configurados e os máximos absolutos do stress test."""
+    _require_operator(principal)
+    duration, concurrency, rps = get_dos_lab_limits()
+    return DosLabLimitsResponse(
+        max_duration_seconds=duration,
+        max_concurrency=concurrency,
+        max_requests_per_second=rps,
+        absolute_max_duration_seconds=ABSOLUTE_MAX_DURATION_SECONDS,
+        absolute_max_concurrency=ABSOLUTE_MAX_CONCURRENCY,
+        absolute_max_requests_per_second=ABSOLUTE_MAX_REQUESTS_PER_SECOND,
+    )
 
 
 @router.post("/attack/dos-lab", response_model=DosLabResponse)

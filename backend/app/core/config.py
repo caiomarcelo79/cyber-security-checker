@@ -58,6 +58,11 @@ class Settings(BaseSettings):
         alias="LAB_ALLOWED_HOSTS",
     )
 
+    # DoS Resilience Lab (stress test HTTP limitado)
+    dos_lab_max_duration_seconds: int = Field(default=10, ge=1, alias="DOS_LAB_MAX_DURATION")
+    dos_lab_max_concurrency: int = Field(default=5, ge=1, alias="DOS_LAB_MAX_CONCURRENCY")
+    dos_lab_max_requests_per_second: int = Field(default=20, ge=1, alias="DOS_LAB_MAX_RPS")
+
     # Automações, Alertas e Webhooks (Fase 7)
     smtp_enabled: bool = Field(default=False, alias="SMTP_ENABLED")
     smtp_host: str = Field(default="localhost", alias="SMTP_HOST")
