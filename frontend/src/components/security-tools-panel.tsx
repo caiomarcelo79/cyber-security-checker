@@ -1514,95 +1514,150 @@ function DosLabWorkspace({
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="rounded-md border border-red-500/40 bg-red-500/10 p-3 text-xs text-red-200">
-          <strong>Limites fixos:</strong> somente ativo LAB, HTTP GET/HEAD, máximo 10s,
-          5 conexões e 20 req/s. O teste para automaticamente se a taxa de erro passar de
-          50% após 20 amostras.
+          <strong>Limites máximos por execução:</strong> somente ativo LAB, HTTP GET/HEAD,
+          até 10s, 5 conexões e 20 req/s. Ajuste os parâmetros abaixo até esses tetos. O
+          teste para automaticamente se a taxa de erro passar de 50% após 20 amostras.
         </div>
 
-        {labAssets.length === 0 ? (
+        {labAssets.length === 0 && (
           <p className="text-sm text-slate-500 dark:text-slate-400">
             Cadastre e verifique um ativo LAB para habilitar o stress test.
           </p>
-        ) : (
-          <form className="grid gap-3" onSubmit={handleRun}>
+        )}
+
+        <form className="grid gap-3" onSubmit={handleRun}>
+          <label className="grid gap-1 text-xs font-medium">
+            Ativo LAB
+            <select
+              className={toolFieldClass}
+              value={assetId}
+              onChange={(event) => setAssetId(event.target.value)}
+              disabled={labAssets.length === 0}
+              required
+            >
+              {labAssets.length === 0 ? (
+                <option value="">Nenhum ativo LAB verificado</option>
+              ) : (
+                <>
+                  <option value="">Selecione um ativo LAB verificado</option>
+                  {labAssets.map((asset) => (
+                    <option key={asset.id} value={asset.id}>
+                      {asset.name} ({asset.hostname})
+                    </option>
+                  ))}
+                </>
+              )}
+            </select>
+          </label>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-slate-500">
+              Presets:
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setDuration(5);
+                setConcurrency(2);
+                setRps(5);
+              }}
+            >
+              Leve · 5s · 2 · 5/s
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setDuration(5);
+                setConcurrency(3);
+                setRps(10);
+              }}
+            >
+              Padrão · 5s · 3 · 10/s
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setDuration(10);
+                setConcurrency(5);
+                setRps(20);
+              }}
+            >
+              Máximo · 10s · 5 · 20/s
+            </Button>
+          </div>
+
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Configuração atual: <strong>{duration}s</strong> ·{" "}
+            <strong>{concurrency} conexões</strong> · <strong>{rps} req/s</strong>
+          </p>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
             <label className="grid gap-1 text-xs font-medium">
-              Ativo LAB
+              Duração (s) — máx. 10
+              <input
+                type="number"
+                min={1}
+                max={10}
+                className={toolFieldClass}
+                value={duration}
+                onChange={(event) => setDuration(Number(event.target.value))}
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
+              Concorrência — máx. 5
+              <input
+                type="number"
+                min={1}
+                max={5}
+                className={toolFieldClass}
+                value={concurrency}
+                onChange={(event) => setConcurrency(Number(event.target.value))}
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
+              Requisições/s — máx. 20
+              <input
+                type="number"
+                min={1}
+                max={20}
+                className={toolFieldClass}
+                value={rps}
+                onChange={(event) => setRps(Number(event.target.value))}
+              />
+            </label>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            <label className="grid gap-1 text-xs font-medium">
+              Caminho
+              <input
+                className={toolFieldClass}
+                value={path}
+                onChange={(event) => setPath(event.target.value)}
+              />
+            </label>
+            <label className="grid gap-1 text-xs font-medium">
+              Método
               <select
                 className={toolFieldClass}
-                value={assetId}
-                onChange={(event) => setAssetId(event.target.value)}
-                required
+                value={method}
+                onChange={(event) => setMethod(event.target.value as "GET" | "HEAD")}
               >
-                <option value="">Selecione um ativo LAB verificado</option>
-                {labAssets.map((asset) => (
-                  <option key={asset.id} value={asset.id}>
-                    {asset.name} ({asset.hostname})
-                  </option>
-                ))}
+                <option value="GET">GET</option>
+                <option value="HEAD">HEAD</option>
               </select>
             </label>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-              <label className="grid gap-1 text-xs font-medium">
-                Duração (s) — máx. 10
-                <input
-                  type="number"
-                  min={1}
-                  max={10}
-                  className={toolFieldClass}
-                  value={duration}
-                  onChange={(event) => setDuration(Number(event.target.value))}
-                />
-              </label>
-              <label className="grid gap-1 text-xs font-medium">
-                Concorrência — máx. 5
-                <input
-                  type="number"
-                  min={1}
-                  max={5}
-                  className={toolFieldClass}
-                  value={concurrency}
-                  onChange={(event) => setConcurrency(Number(event.target.value))}
-                />
-              </label>
-              <label className="grid gap-1 text-xs font-medium">
-                Requisições/s — máx. 20
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  className={toolFieldClass}
-                  value={rps}
-                  onChange={(event) => setRps(Number(event.target.value))}
-                />
-              </label>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              <label className="grid gap-1 text-xs font-medium">
-                Caminho
-                <input
-                  className={toolFieldClass}
-                  value={path}
-                  onChange={(event) => setPath(event.target.value)}
-                />
-              </label>
-              <label className="grid gap-1 text-xs font-medium">
-                Método
-                <select
-                  className={toolFieldClass}
-                  value={method}
-                  onChange={(event) => setMethod(event.target.value as "GET" | "HEAD")}
-                >
-                  <option value="GET">GET</option>
-                  <option value="HEAD">HEAD</option>
-                </select>
-              </label>
-            </div>
-            <Button type="submit" disabled={!token || !assetId || loading}>
-              {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
-              Executar stress test controlado
-            </Button>
-          </form>
-        )}
+          </div>
+          <Button type="submit" disabled={!token || !assetId || loading}>
+            {loading ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : null}
+            Executar stress test controlado
+          </Button>
+        </form>
 
         {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
 
